@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NEXUS</string>
+    <string name="app_tagline">Aurora Attendance Intelligence</string>
+    <string name="notification_channel_name">Attendance Alerts</string>
+    <string name="notification_channel_desc">Check-in, check-out confirmations and daily attendance reminders</string>
+</resources>

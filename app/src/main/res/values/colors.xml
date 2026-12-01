@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="nexus_bg_dark">#080D24</color>
+    <color name="nexus_secondary_blue">#182653</color>
+    <color name="nexus_cyan">#91E8FF</color>
+    <color name="nexus_violet">#9B8CFF</color>
+    <color name="nexus_mint">#61DDB4</color>
+    <color name="nexus_coral">#FF8CA8</color>
+    <color name="nexus_white">#FFFFFF</color>
+</resources>
