@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "590714424893",
+    "project_id": "nexus-by-pankaj",
+    "storage_bucket": "nexus-by-pankaj.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:590714424893:android:24f22779cdc7339dd4e454",
+        "android_client_info": {
+          "package_name": "com.nexus.attendance"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDUIxUp2Cgurpa0zxuQQ6HhiPRW1VyIoio"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

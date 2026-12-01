@@ -167,7 +167,6 @@ fun DashboardScreen(
             }
         }
 
-        // Hero Card: Today's Status + Large Check-In/Out Action + Edit Today's Duty + Note + Edited Footer
         item {
             LiquidGlassCard(elevated = true) {
                 Row(
@@ -256,7 +255,6 @@ fun DashboardScreen(
             }
         }
 
-        // 2x2 KPI Grid
         item {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -303,7 +301,6 @@ fun DashboardScreen(
             }
         }
 
-        // Monthly Summary Progress Bar
         item {
             val pct = ((report?.attendancePercentage ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
             LiquidGlassCard {
@@ -346,7 +343,6 @@ fun DashboardScreen(
             }
         }
 
-        // Quick Actions
         item {
             Text(
                 text = "Quick Actions",
@@ -389,7 +385,6 @@ fun DashboardScreen(
             }
         }
 
-        // Recent Activity
         item {
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -434,6 +429,7 @@ fun DashboardScreen(
         EditAttendanceDialog(
             date = target.date,
             existingRecord = target,
+            rules = state.rules,
             onDismiss = { editingRecord = null },
             onSave = { inMillis, outMillis, overrideStatus, notes ->
                 viewModel.editRecord(

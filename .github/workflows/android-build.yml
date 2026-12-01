@@ -1,15 +1,19 @@
-name: NEXUS Android CI & APK Build
+name: NEXUS Android CI & Signed Release Build
 
 on:
   push:
     branches: [ main, master, develop ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  build-debug-apk:
-    name: Unit Tests & Debug APK
+  build-apk:
+    name: Test & Build Signed APK
     runs-on: ubuntu-latest
 
     steps:
@@ -27,15 +31,70 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Configure Version Code & Name
+        run: |
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 10))
+          echo "NEXUS_VERSION_CODE=$VERSION_CODE" >> $GITHUB_ENV
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF#refs/tags/v}"
+            echo "NEXUS_VERSION_NAME=$TAG_VER" >> $GITHUB_ENV
+          else
+            echo "NEXUS_VERSION_NAME=1.2.${GITHUB_RUN_NUMBER}" >> $GITHUB_ENV
+          fi
+
+      - name: Decode Persistent Release Keystore (if Secrets configured)
+        env:
+          KEYSTORE_B64: ${{ secrets.NEXUS_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "${{ github.workspace }}/nexus-release.jks"
+            echo "NEXUS_KEYSTORE_PATH=${{ github.workspace }}/nexus-release.jks" >> $GITHUB_ENV
+            echo "HAS_RELEASE_KEYSTORE=true" >> $GITHUB_ENV
+          else
+            echo "HAS_RELEASE_KEYSTORE=false" >> $GITHUB_ENV
+          fi
+
       - name: Run Unit Tests
         run: gradle testDebugUnitTest --stacktrace
 
-      - name: Build Debug APK
+      - name: Build Signed Release APK (when Keystore Secrets are set)
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        env:
+          NEXUS_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
+          NEXUS_KEY_ALIAS: ${{ secrets.NEXUS_KEY_ALIAS }}
+          NEXUS_KEY_PASSWORD: ${{ secrets.NEXUS_KEY_PASSWORD }}
+        run: gradle assembleRelease --stacktrace
+
+      - name: Build Debug APK (fallback when Keystore Secrets are not yet set)
+        if: env.HAS_RELEASE_KEYSTORE != 'true'
         run: gradle assembleDebug --stacktrace
 
+      - name: Print SHA-1 Fingerprint for Firebase Console
+        env:
+          NEXUS_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
+          NEXUS_KEY_ALIAS: ${{ secrets.NEXUS_KEY_ALIAS }}
+          NEXUS_KEY_PASSWORD: ${{ secrets.NEXUS_KEY_PASSWORD }}
+        run: gradle signingReport | grep -E "Variant:|SHA1:|SHA-256:" || true
+
+      - name: Upload Signed Release APK Artifact
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXUS-signed-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 30
+
       - name: Upload Debug APK Artifact
+        if: env.HAS_RELEASE_KEYSTORE != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: NEXUS-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 30
+
+      - name: Publish GitHub Release on Tag Push (for In-App OTA Updates)
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_RELEASE_KEYSTORE == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/build/outputs/apk/release/*.apk
+          generate_release_notes: true

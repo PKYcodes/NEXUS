@@ -156,7 +156,6 @@ fun AttendanceScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Live Clock Card
         LiquidGlassCard(
             elevated = true,
             modifier = Modifier.fillMaxWidth()
@@ -182,7 +181,6 @@ fun AttendanceScreen(
 
         Spacer(modifier = Modifier.height(30.dp))
 
-        // Large Animated Liquid Glass Punch Button
         val buttonColors = when {
             state.isCompleted -> listOf(NexusMint, NexusCyan)
             state.canCheckOut -> listOf(NexusCoral, NexusViolet)
@@ -266,7 +264,6 @@ fun AttendanceScreen(
             Spacer(modifier = Modifier.height(10.dp))
         }
 
-        // Timestamp, Note & Duration Details Card
         LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -340,6 +337,7 @@ fun AttendanceScreen(
         EditAttendanceDialog(
             date = LocalDate.now(),
             existingRecord = state.todayRecord,
+            rules = state.rules,
             onDismiss = { showEditTodayDialog = false },
             onSave = { inMillis, outMillis, overrideStatus, notes ->
                 viewModel.editTodayRecord(inMillis, outMillis, overrideStatus, notes)

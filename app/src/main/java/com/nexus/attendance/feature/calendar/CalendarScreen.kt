@@ -78,7 +78,6 @@ fun CalendarScreen(
             color = glass.textPrimary
         )
 
-        // Monthly Calendar Glass Card
         LiquidGlassCard(elevated = true, contentPadding = PaddingValues(16.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -143,7 +142,6 @@ fun CalendarScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Legend
             Row(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 modifier = Modifier.fillMaxWidth()
@@ -171,7 +169,6 @@ fun CalendarScreen(
             )
         }
 
-        // Selected Date Detail Card
         state.selectedCell?.let { cell ->
             val canEditDate = !cell.date.isAfter(LocalDate.now())
             LiquidGlassCard {
@@ -293,6 +290,7 @@ fun CalendarScreen(
         EditAttendanceDialog(
             date = activeCell.date,
             existingRecord = activeCell.record,
+            rules = state.rules,
             onDismiss = { showEditDialog = false },
             onSave = { inMillis, outMillis, overrideStatus, notes ->
                 viewModel.editDateRecord(

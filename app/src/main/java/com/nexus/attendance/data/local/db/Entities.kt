@@ -11,6 +11,21 @@ import com.nexus.attendance.domain.model.LeaveType
 import java.time.LocalDate
 
 @Entity(
+    tableName = "users",
+    indices = [Index(value = ["identifier"], unique = true)]
+)
+data class UserEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val identifier: String,
+    val fullName: String,
+    val email: String = "",
+    val phone: String = "",
+    val employeeId: String = "",
+    val passwordHash: String,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(
     tableName = "attendance_records",
     indices = [Index(value = ["dateIso"], unique = true)]
 )

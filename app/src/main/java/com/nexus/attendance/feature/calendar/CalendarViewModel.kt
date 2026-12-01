@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.nexus.attendance.data.repository.NexusRepositoryImpl
 import com.nexus.attendance.domain.logic.AttendanceCalculator
+import com.nexus.attendance.domain.model.AttendanceRules
 import com.nexus.attendance.domain.model.AttendanceStatus
 import com.nexus.attendance.domain.model.CalendarDayCell
 import com.nexus.attendance.domain.model.LeaveStatus
@@ -21,6 +22,7 @@ import java.time.YearMonth
 data class CalendarUiState(
     val displayedMonth: YearMonth = YearMonth.now(),
     val selectedDate: LocalDate = LocalDate.now(),
+    val rules: AttendanceRules = AttendanceRules(),
     val cells: List<CalendarDayCell> = emptyList(),
     val selectedCell: CalendarDayCell? = null,
     val statusMessage: String? = null,
@@ -49,7 +51,7 @@ class CalendarViewModel(
         val records = values[2] as List<com.nexus.attendance.domain.model.AttendanceRecord>
         @Suppress("UNCHECKED_CAST")
         val leaves = values[3] as List<com.nexus.attendance.domain.model.LeaveRequest>
-        val rules = values[4] as com.nexus.attendance.domain.model.AttendanceRules
+        val rules = values[4] as AttendanceRules
         @Suppress("UNCHECKED_CAST")
         val feedback = values[5] as Pair<String?, String?>
 
@@ -101,6 +103,7 @@ class CalendarViewModel(
         CalendarUiState(
             displayedMonth = month,
             selectedDate = selectedDate,
+            rules = rules,
             cells = cells,
             selectedCell = selectedCell,
             statusMessage = feedback.first,

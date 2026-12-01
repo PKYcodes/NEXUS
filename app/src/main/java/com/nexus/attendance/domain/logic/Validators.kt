@@ -14,25 +14,52 @@ sealed class ValidationResult {
 object Validators {
 
     private val emailRegex = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
+    private val phoneDigitsRegex = Regex("^[+]?[0-9]{10,15}$")
     private val employeeIdRegex = Regex("^[A-Za-z0-9_-]{3,20}$")
     private val phoneRegex = Regex("^[+0-9 ()-]{7,18}$")
+
+    fun normalizeIdentifier(input: String): String {
+        val trimmed = input.trim()
+        val strippedPhone = trimmed.replace(Regex("[\\s()-]"), "")
+        return if (phoneDigitsRegex.matches(strippedPhone)) {
+            strippedPhone
+        } else {
+            trimmed.lowercase()
+        }
+    }
+
+    fun isPhoneNumber(input: String): Boolean {
+        val stripped = input.trim().replace(Regex("[\\s()-]"), "")
+        return phoneDigitsRegex.matches(stripped)
+    }
 
     fun validateLoginIdentifier(input: String): ValidationResult {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) {
-            return ValidationResult.Invalid("Enter your Email or Employee ID.")
+            return ValidationResult.Invalid("Enter your Phone Number, Gmail/Email, or Employee ID.")
         }
         if (trimmed.contains("@")) {
             return if (emailRegex.matches(trimmed)) {
                 ValidationResult.Valid
             } else {
-                ValidationResult.Invalid("Enter a valid email address.")
+                ValidationResult.Invalid("Enter a valid Gmail / email address.")
             }
+        }
+        if (isPhoneNumber(trimmed)) {
+            return ValidationResult.Valid
         }
         return if (employeeIdRegex.matches(trimmed)) {
             ValidationResult.Valid
         } else {
-            ValidationResult.Invalid("Employee ID must be 3–20 alphanumeric characters.")
+            ValidationResult.Invalid("Enter a valid 10-digit Phone, Email, or Employee ID (3–20 chars).")
+        }
+    }
+
+    fun validateFullName(name: String): ValidationResult {
+        return if (name.trim().length < 2) {
+            ValidationResult.Invalid("Enter your full name (at least 2 characters).")
+        } else {
+            ValidationResult.Valid
         }
     }
 

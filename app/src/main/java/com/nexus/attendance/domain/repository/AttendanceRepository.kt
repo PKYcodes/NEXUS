@@ -20,6 +20,14 @@ interface NexusRepository {
 
     fun observeTodayAttendance(today: LocalDate = LocalDate.now()): Flow<AttendanceRecord?>
 
+    suspend fun hasRegisteredAccount(): Boolean
+    suspend fun registerAccount(
+        fullName: String,
+        identifier: String,
+        password: String,
+        rememberMe: Boolean
+    ): Result<UserProfile>
+
     suspend fun login(identifier: String, password: String, rememberMe: Boolean): Result<UserProfile>
     suspend fun logout()
 

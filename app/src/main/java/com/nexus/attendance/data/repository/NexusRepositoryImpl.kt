@@ -1,11 +1,17 @@
 package com.nexus.attendance.data.repository
 
+import android.app.Activity
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.PhoneAuthCredential
 import com.nexus.attendance.data.local.DemoDataSeeder
 import com.nexus.attendance.data.local.datastore.PreferencesManager
 import com.nexus.attendance.data.local.db.AttendanceDao
 import com.nexus.attendance.data.local.db.AttendanceEntity
 import com.nexus.attendance.data.local.db.LeaveDao
 import com.nexus.attendance.data.local.db.LeaveEntity
+import com.nexus.attendance.data.local.db.UserDao
+import com.nexus.attendance.data.local.db.UserEntity
+import com.nexus.attendance.data.remote.FirebaseCloudManager
 import com.nexus.attendance.domain.logic.AttendanceCalculator
 import com.nexus.attendance.domain.logic.Validators
 import com.nexus.attendance.domain.model.AppPreferences
@@ -24,9 +30,11 @@ import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 
 class NexusRepositoryImpl(
+    private val userDao: UserDao,
     private val attendanceDao: AttendanceDao,
     private val leaveDao: LeaveDao,
-    private val preferencesManager: PreferencesManager
+    private val preferencesManager: PreferencesManager,
+    private val firebaseCloudManager: FirebaseCloudManager
 ) : NexusRepository {
 
     override val preferencesFlow: Flow<AppPreferences> = preferencesManager.preferencesFlow
@@ -42,31 +50,259 @@ class NexusRepositoryImpl(
     override fun observeTodayAttendance(today: LocalDate): Flow<AttendanceRecord?> =
         attendanceDao.observeByDate(today.toString()).map { it?.toDomain() }
 
+    fun isFirebaseSignedIn(): Boolean = firebaseCloudManager.isSignedIn()
+
+    fun firebaseUserSummary(): String? {
+        val u = firebaseCloudManager.currentUser ?: return null
+        return u.email?.takeIf { it.isNotBlank() }
+            ?: u.phoneNumber?.takeIf { it.isNotBlank() }
+            ?: u.displayName?.takeIf { it.isNotBlank() }
+            ?: u.uid.take(8)
+    }
+
+    override suspend fun hasRegisteredAccount(): Boolean =
+        firebaseCloudManager.isSignedIn() || userDao.countUsers() > 0
+
+    override suspend fun registerAccount(
+        fullName: String,
+        identifier: String,
+        password: String,
+        rememberMe: Boolean
+    ): Result<UserProfile> = runCatching {
+        val nameCheck = Validators.validateFullName(fullName)
+        if (!nameCheck.isValid) throw IllegalArgumentException(nameCheck.errorOrNull)
+        val idCheck = Validators.validateLoginIdentifier(identifier)
+        if (!idCheck.isValid) throw IllegalArgumentException(idCheck.errorOrNull)
+        val pwCheck = Validators.validatePassword(password)
+        if (!pwCheck.isValid) throw IllegalArgumentException(pwCheck.errorOrNull)
+
+        val normalized = Validators.normalizeIdentifier(identifier)
+        val isEmail = normalized.contains("@")
+        val isPhone = Validators.isPhoneNumber(normalized)
+
+        // If registering with Gmail/Email, create real Firebase Auth account
+        if (isEmail) {
+            firebaseCloudManager.registerWithEmail(fullName.trim(), normalized, password)
+                .getOrElse { throw it }
+        } else if (userDao.findByIdentifier(normalized) != null) {
+            throw IllegalStateException("An account with this Phone/ID already exists. Please Sign In.")
+        }
+
+        val empId = if (!isEmail && !isPhone) {
+            identifier.trim().uppercase()
+        } else {
+            "NX-${(normalized.hashCode() and 0xFFF).toString().padStart(3, '0')}"
+        }
+
+        val hash = preferencesManager.hashPassword(normalized, password)
+        if (userDao.findByIdentifier(normalized) == null) {
+            userDao.insert(
+                UserEntity(
+                    identifier = normalized,
+                    fullName = fullName.trim(),
+                    email = if (isEmail) normalized else "",
+                    phone = if (isPhone) normalized else "",
+                    employeeId = empId,
+                    passwordHash = hash
+                )
+            )
+        } else {
+            userDao.updatePassword(normalized, hash)
+        }
+
+        val profile = preferencesManager.setSessionActive(
+            identifier = identifier.trim(),
+            fullName = fullName.trim(),
+            email = if (isEmail) normalized else "",
+            phone = if (isPhone) normalized else "",
+            employeeId = empId,
+            rememberMe = rememberMe
+        )
+        if (firebaseCloudManager.isSignedIn()) {
+            syncAllToCloud()
+        }
+        profile
+    }
+
     override suspend fun login(
         identifier: String,
         password: String,
         rememberMe: Boolean
-    ): Result<UserProfile> {
+    ): Result<UserProfile> = runCatching {
         val idCheck = Validators.validateLoginIdentifier(identifier)
-        if (!idCheck.isValid) {
-            return Result.failure(IllegalArgumentException(idCheck.errorOrNull))
-        }
+        if (!idCheck.isValid) throw IllegalArgumentException(idCheck.errorOrNull)
         val pwCheck = Validators.validatePassword(password)
-        if (!pwCheck.isValid) {
-            return Result.failure(IllegalArgumentException(pwCheck.errorOrNull))
+        if (!pwCheck.isValid) throw IllegalArgumentException(pwCheck.errorOrNull)
+
+        val normalized = Validators.normalizeIdentifier(identifier)
+        val isEmail = normalized.contains("@")
+
+        // 1. Try Firebase Auth for Gmail/Email accounts
+        if (isEmail) {
+            val fbResult = firebaseCloudManager.signInWithEmail(normalized, password)
+            if (fbResult.isSuccess) {
+                val fbUser = fbResult.getOrThrow()
+                return@runCatching activateFirebaseSession(fbUser, rememberMe)
+            } else {
+                // If local user exists with matching hash (offline fallback), allow offline sign-in
+                val localUser = userDao.findByIdentifier(normalized)
+                val expectedHash = preferencesManager.hashPassword(normalized, password)
+                if (localUser != null && localUser.passwordHash == expectedHash) {
+                    return@runCatching preferencesManager.setSessionActive(
+                        identifier = identifier.trim(),
+                        fullName = localUser.fullName,
+                        email = localUser.email,
+                        phone = localUser.phone,
+                        employeeId = localUser.employeeId,
+                        rememberMe = rememberMe
+                    )
+                }
+                throw fbResult.exceptionOrNull()
+                    ?: IllegalArgumentException("Sign in failed. Check your email and password.")
+            }
         }
-        return preferencesManager.verifyOrRegisterLocalAccount(identifier, password, rememberMe)
+
+        // 2. Local Room strict verification for Phone/Employee ID
+        val user = userDao.findByIdentifier(normalized)
+            ?: throw IllegalArgumentException("No account found for \"$identifier\". Tap Create Account to register first.")
+
+        val expectedHash = preferencesManager.hashPassword(normalized, password)
+        if (user.passwordHash != expectedHash) {
+            throw IllegalArgumentException("Incorrect password. Please try again.")
+        }
+
+        preferencesManager.setSessionActive(
+            identifier = identifier.trim(),
+            fullName = user.fullName,
+            email = user.email,
+            phone = user.phone,
+            employeeId = user.employeeId,
+            rememberMe = rememberMe
+        )
     }
 
-    suspend fun resetPassword(identifier: String, newPassword: String): Result<Unit> {
+    suspend fun signInWithGoogle(activity: Activity, rememberMe: Boolean = true): Result<UserProfile> = runCatching {
+        val fbUser = firebaseCloudManager.signInWithGoogle(activity).getOrThrow()
+        activateFirebaseSession(fbUser, rememberMe)
+    }
+
+    fun sendPhoneOtp(
+        activity: Activity,
+        phoneNumber: String,
+        onCodeSent: (verificationId: String) -> Unit,
+        onAutoVerified: (PhoneAuthCredential) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        firebaseCloudManager.sendPhoneOtp(activity, phoneNumber, onCodeSent, onAutoVerified, onError)
+    }
+
+    suspend fun verifyPhoneOtp(
+        verificationId: String,
+        smsCode: String,
+        rememberMe: Boolean = true
+    ): Result<UserProfile> = runCatching {
+        val fbUser = firebaseCloudManager.verifyPhoneOtp(verificationId, smsCode).getOrThrow()
+        activateFirebaseSession(fbUser, rememberMe)
+    }
+
+    suspend fun signInWithPhoneCredential(
+        credential: PhoneAuthCredential,
+        rememberMe: Boolean = true
+    ): Result<UserProfile> = runCatching {
+        val fbUser = firebaseCloudManager.signInWithPhoneCredential(credential).getOrThrow()
+        activateFirebaseSession(fbUser, rememberMe)
+    }
+
+    private suspend fun activateFirebaseSession(
+        fbUser: FirebaseUser,
+        rememberMe: Boolean
+    ): UserProfile {
+        val email = fbUser.email.orEmpty()
+        val phone = fbUser.phoneNumber.orEmpty()
+        val identifier = email.ifBlank { phone.ifBlank { fbUser.uid } }
+        val displayName = fbUser.displayName?.takeIf { it.isNotBlank() }
+            ?: email.substringBefore("@").takeIf { it.isNotBlank() }
+            ?: "NEXUS Member"
+        val empId = "NX-${(fbUser.uid.hashCode() and 0xFFF).toString().padStart(3, '0')}"
+
+        val profile = preferencesManager.setSessionActive(
+            identifier = identifier,
+            fullName = displayName,
+            email = email,
+            phone = phone,
+            employeeId = empId,
+            rememberMe = rememberMe
+        )
+        // Bidirectional cloud sync: restore cloud records first, then push any unsynced local records
+        syncBidirectional()
+        return profileFlow.first().takeIf { it.fullName.isNotBlank() } ?: profile
+    }
+
+    suspend fun syncBidirectional(): Result<Int> = runCatching {
+        if (!firebaseCloudManager.isSignedIn()) {
+            throw IllegalStateException("Sign in with Gmail, Google, or Phone OTP to sync with Firebase Cloud.")
+        }
+        val snapshot = firebaseCloudManager.pullAllUserData().getOrThrow()
+
+        // Merge cloud attendance into Room (only insert missing or newer edited records)
+        for (cloudRec in snapshot.attendance) {
+            val local = attendanceDao.getByDate(cloudRec.date.toString())
+            if (local == null) {
+                attendanceDao.insert(AttendanceEntity.fromDomain(cloudRec))
+            } else {
+                val cloudEditTime = cloudRec.editedAtMillis ?: 0L
+                val localEditTime = local.editedAtMillis ?: 0L
+                if (cloudEditTime > localEditTime) {
+                    attendanceDao.update(AttendanceEntity.fromDomain(cloudRec.copy(id = local.id)))
+                }
+            }
+        }
+
+        snapshot.profile?.let { cloudProfile ->
+            if (cloudProfile.fullName.isNotBlank()) {
+                preferencesManager.saveProfile(cloudProfile)
+            }
+        }
+        snapshot.rules?.let { cloudRules ->
+            preferencesManager.saveAttendanceRules(cloudRules)
+        }
+
+        // Push all local non-demo records up to Firestore
+        syncAllToCloud()
+    }
+
+    private suspend fun syncAllToCloud(): Int {
+        if (!firebaseCloudManager.isSignedIn()) return 0
+        val localRecords = allAttendanceFlow.first().filterNot { it.isDemo }
+        localRecords.forEach { firebaseCloudManager.pushAttendanceRecord(it) }
+        val localLeaves = allLeavesFlow.first().filterNot { it.isDemo }
+        localLeaves.forEach { firebaseCloudManager.pushLeaveRequest(it) }
+        firebaseCloudManager.pushProfile(profileFlow.first())
+        firebaseCloudManager.pushRules(rulesFlow.first())
+        return localRecords.size
+    }
+
+    suspend fun resetPassword(identifier: String, newPassword: String): Result<Unit> = runCatching {
         val idCheck = Validators.validateLoginIdentifier(identifier)
-        if (!idCheck.isValid) return Result.failure(IllegalArgumentException(idCheck.errorOrNull))
+        if (!idCheck.isValid) throw IllegalArgumentException(idCheck.errorOrNull)
+        val normalized = Validators.normalizeIdentifier(identifier)
+
+        if (normalized.contains("@")) {
+            firebaseCloudManager.sendPasswordResetEmail(normalized).getOrThrow()
+            return@runCatching
+        }
+
         val pwCheck = Validators.validatePassword(newPassword)
-        if (!pwCheck.isValid) return Result.failure(IllegalArgumentException(pwCheck.errorOrNull))
-        return preferencesManager.resetLocalPassword(identifier, newPassword)
+        if (!pwCheck.isValid) throw IllegalArgumentException(pwCheck.errorOrNull)
+
+        userDao.findByIdentifier(normalized)
+            ?: throw IllegalArgumentException("No registered account found for \"$identifier\".")
+        val newHash = preferencesManager.hashPassword(normalized, newPassword)
+        userDao.updatePassword(normalized, newHash)
     }
 
     override suspend fun logout() {
+        firebaseCloudManager.signOut()
         preferencesManager.logout()
     }
 
@@ -101,7 +337,9 @@ class NexusRepositoryImpl(
             editReason = null
         )
         val newId = attendanceDao.insert(entity)
-        entity.copy(id = newId).toDomain()
+        val saved = entity.copy(id = newId).toDomain()
+        firebaseCloudManager.pushAttendanceRecord(saved)
+        saved
     }
 
     override suspend fun checkOut(
@@ -150,14 +388,11 @@ class NexusRepositoryImpl(
             notes = mergedNote
         )
         attendanceDao.update(updated)
-        updated.toDomain()
+        val saved = updated.toDomain()
+        firebaseCloudManager.pushAttendanceRecord(saved)
+        saved
     }
 
-    /**
-     * Allows editing today's completed/active duty or any past date's attendance record
-     * (including inserting a corrected record for a past date with no punch) along with an
-     * optional duty note. Marks [isEdited] = true and records the exact [editedAtMillis] timestamp.
-     */
     override suspend fun editAttendanceRecord(
         date: LocalDate,
         checkInMillis: Long?,
@@ -198,7 +433,7 @@ class NexusRepositoryImpl(
         val dateIso = date.toString()
         val existing = attendanceDao.getByDate(dateIso)
 
-        if (existing != null) {
+        val saved = if (existing != null) {
             val updated = existing.copy(
                 checkInMillis = checkInMillis,
                 checkOutMillis = checkOutMillis,
@@ -228,6 +463,8 @@ class NexusRepositoryImpl(
             val newId = attendanceDao.insert(created)
             created.copy(id = newId).toDomain()
         }
+        firebaseCloudManager.pushAttendanceRecord(saved)
+        saved
     }
 
     override suspend fun applyLeave(
@@ -250,7 +487,9 @@ class NexusRepositoryImpl(
             isDemo = false
         )
         val id = leaveDao.insert(entity)
-        entity.copy(id = id).toDomain()
+        val saved = entity.copy(id = id).toDomain()
+        firebaseCloudManager.pushLeaveRequest(saved)
+        saved
     }
 
     override suspend fun cancelLeave(leaveId: Long): Result<Unit> = runCatching {
@@ -260,6 +499,7 @@ class NexusRepositoryImpl(
             throw IllegalStateException("Only pending leave requests can be cancelled.")
         }
         leaveDao.updateStatus(leaveId, LeaveStatus.CANCELLED.name)
+        firebaseCloudManager.pushLeaveRequest(leave.copy(status = LeaveStatus.CANCELLED.name).toDomain())
     }
 
     override suspend fun updateProfile(profile: UserProfile): Result<Unit> = runCatching {
@@ -274,6 +514,7 @@ class NexusRepositoryImpl(
             throw IllegalArgumentException(check.errorOrNull)
         }
         preferencesManager.saveProfile(profile)
+        firebaseCloudManager.pushProfile(profile)
     }
 
     override suspend fun updateAttendanceRules(rules: AttendanceRules): Result<Unit> = runCatching {
@@ -282,6 +523,7 @@ class NexusRepositoryImpl(
             throw IllegalArgumentException(check.errorOrNull)
         }
         preferencesManager.saveAttendanceRules(rules)
+        firebaseCloudManager.pushRules(rules)
     }
 
     override suspend fun setThemeMode(mode: ThemeMode) = preferencesManager.setThemeMode(mode)

@@ -87,8 +87,9 @@ fun NexusAppRoot(
                 modifier = Modifier.fillMaxSize()
             ) {
                 composable(Routes.SPLASH) {
+                    val hasActiveSession = prefs.isLoggedIn || container.repository.isFirebaseSignedIn()
                     SplashScreen(
-                        isLoggedIn = prefs.isLoggedIn,
+                        isLoggedIn = hasActiveSession,
                         onFinished = { loggedIn ->
                             val target = if (loggedIn && !prefs.biometricLockEnabled) {
                                 Routes.DASHBOARD
@@ -197,7 +198,8 @@ fun NexusAppRoot(
                         factory = SettingsViewModel.factory(
                             repository = container.repository,
                             locationHelper = container.locationHelper,
-                            notificationHelper = container.notificationHelper
+                            notificationHelper = container.notificationHelper,
+                            appUpdateManager = container.appUpdateManager
                         )
                     )
                     SettingsScreen(
@@ -212,7 +214,6 @@ fun NexusAppRoot(
                 }
             }
 
-            // Floating Frosted Glass Bottom Navigation Capsule
             AnimatedVisibility(
                 visible = showBottomBar,
                 enter = fadeIn() + slideInVertically { it },

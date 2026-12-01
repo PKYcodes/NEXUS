@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.nexus.attendance.data.repository.NexusRepositoryImpl
 import com.nexus.attendance.domain.logic.AttendanceCalculator
 import com.nexus.attendance.domain.model.AttendanceRecord
+import com.nexus.attendance.domain.model.AttendanceRules
 import com.nexus.attendance.domain.model.AttendanceStatus
 import com.nexus.attendance.domain.model.MonthlyReport
 import com.nexus.attendance.domain.model.UserProfile
@@ -21,6 +22,7 @@ data class DashboardUiState(
     val isLoading: Boolean = true,
     val profile: UserProfile = UserProfile(),
     val todayRecord: AttendanceRecord? = null,
+    val rules: AttendanceRules = AttendanceRules(),
     val monthlyReport: MonthlyReport? = null,
     val recentRecords: List<AttendanceRecord> = emptyList(),
     val isDemoMode: Boolean = false
@@ -44,7 +46,7 @@ class DashboardViewModel(
         val allRecords = values[2] as List<AttendanceRecord>
         @Suppress("UNCHECKED_CAST")
         val allLeaves = values[3] as List<com.nexus.attendance.domain.model.LeaveRequest>
-        val rules = values[4] as com.nexus.attendance.domain.model.AttendanceRules
+        val rules = values[4] as AttendanceRules
         val prefs = values[5] as com.nexus.attendance.domain.model.AppPreferences
 
         val currentMonth = YearMonth.now()
@@ -60,6 +62,7 @@ class DashboardViewModel(
             isLoading = false,
             profile = profile,
             todayRecord = todayRecord,
+            rules = rules,
             monthlyReport = report,
             recentRecords = allRecords.take(5),
             isDemoMode = prefs.demoModeEnabled

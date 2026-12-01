@@ -111,7 +111,9 @@ object AttendanceCalculator {
 
     /**
      * Calculates a [MonthlyReport] strictly from saved attendance records and leave records.
-     * Never invents synthetic statistics when no records exist.
+     * Saved records ALWAYS take precedence over weekly-off or holiday rules so working on
+     * a weekend/holiday is accurately counted as Present/Late/Half Day, and explicitly marked
+     * Holidays/Weekly Offs never inflate the working-days denominator.
      */
     fun buildMonthlyReport(
         yearMonth: YearMonth,
@@ -141,6 +143,40 @@ object AttendanceCalculator {
             val isFuture = date.isAfter(today)
             val record = recordByDate[date]
 
+            // 1. Saved attendance record ALWAYS takes precedence
+            if (record != null) {
+                when (record.status) {
+                    AttendanceStatus.PRESENT, AttendanceStatus.CHECKED_IN -> {
+                        presentDays++
+                        totalWorkingDays++
+                    }
+                    AttendanceStatus.LATE -> {
+                        lateDays++
+                        totalWorkingDays++
+                    }
+                    AttendanceStatus.HALF_DAY -> {
+                        halfDays++
+                        totalWorkingDays++
+                    }
+                    AttendanceStatus.ABSENT -> {
+                        absentDays++
+                        totalWorkingDays++
+                    }
+                    AttendanceStatus.LEAVE -> {
+                        leaveDays++
+                        totalWorkingDays++
+                    }
+                    AttendanceStatus.HOLIDAY -> {
+                        holidayDays++
+                    }
+                    AttendanceStatus.WEEKLY_OFF -> {
+                        weeklyOffDays++
+                    }
+                }
+                continue
+            }
+
+            // 2. No saved record: fall back to holiday, weekly off, leave, or unrecorded past workday
             if (holidays.containsKey(date)) {
                 holidayDays++
                 continue
@@ -150,30 +186,16 @@ object AttendanceCalculator {
                 continue
             }
 
-            // Count past and today working days (plus any future date that already has an approved leave)
             val hasLeave = leaves.any { leave ->
                 (leave.status == LeaveStatus.APPROVED || leave.status == LeaveStatus.PENDING) &&
                     !date.isBefore(leave.startDate) &&
                     !date.isAfter(leave.endDate)
             }
 
-            if (record != null) {
-                totalWorkingDays++
-                when (record.status) {
-                    AttendanceStatus.PRESENT, AttendanceStatus.CHECKED_IN -> presentDays++
-                    AttendanceStatus.LATE -> lateDays++
-                    AttendanceStatus.HALF_DAY -> halfDays++
-                    AttendanceStatus.ABSENT -> absentDays++
-                    AttendanceStatus.LEAVE -> leaveDays++
-                    AttendanceStatus.HOLIDAY -> holidayDays++
-                    AttendanceStatus.WEEKLY_OFF -> weeklyOffDays++
-                }
-            } else if (hasLeave) {
+            if (hasLeave) {
                 leaveDays++
                 if (!isFuture) totalWorkingDays++
             } else if (!isFuture && date.isBefore(today)) {
-                // Only count past unrecorded workdays as absent if the user has at least one record in this month
-                // or earlier in the same period; otherwise keep clean 0% when brand new.
                 if (monthRecords.isNotEmpty()) {
                     absentDays++
                     totalWorkingDays++

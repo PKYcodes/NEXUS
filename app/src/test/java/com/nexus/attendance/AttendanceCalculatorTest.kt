@@ -1,5 +1,6 @@
 package com.nexus.attendance
 
+import com.nexus.attendance.core.util.DateTimeUtils
 import com.nexus.attendance.domain.logic.AttendanceCalculator
 import com.nexus.attendance.domain.model.AttendanceRecord
 import com.nexus.attendance.domain.model.AttendanceRules
@@ -34,7 +35,7 @@ class AttendanceCalculatorTest {
     @Test
     fun calculateWorkedMinutes_deductsBreakForFullShift() {
         val checkIn = 0L
-        val checkOut = 9L * 60L * 60_000L // 9 hours raw
+        val checkOut = 9L * 60L * 60_000L
         val netMinutes = AttendanceCalculator.calculateWorkedMinutes(checkIn, checkOut, 60)
         assertEquals(480L, netMinutes)
     }
@@ -42,7 +43,7 @@ class AttendanceCalculatorTest {
     @Test
     fun calculateWorkedMinutes_doesNotDeductBreakForShortShift() {
         val checkIn = 0L
-        val checkOut = 120L * 60_000L // 2 hours
+        val checkOut = 120L * 60_000L
         val netMinutes = AttendanceCalculator.calculateWorkedMinutes(checkIn, checkOut, 60)
         assertEquals(120L, netMinutes)
     }
@@ -55,7 +56,6 @@ class AttendanceCalculatorTest {
 
     @Test
     fun isLateArrival_respectsGraceAndLateThreshold() {
-        // Cutoff = 09:30 + 10m grace + 15m late threshold = 09:55
         assertFalse(AttendanceCalculator.isLateArrival(LocalTime.of(9, 55), defaultRules))
         assertTrue(AttendanceCalculator.isLateArrival(LocalTime.of(9, 56), defaultRules))
     }
@@ -95,27 +95,34 @@ class AttendanceCalculatorTest {
     }
 
     @Test
+    fun buildMonthlyReport_countsSavedRecordsEvenOnWeeklyOffDaysAndExcludesHolidaysFromDenominator() {
+        val ym = YearMonth.of(2026, 11)
+        // Nov 1, 2026 is Sunday (weekly off in defaultRules), Nov 2 is Monday, Nov 8 is Holiday
+        val records = listOf(
+            AttendanceRecord(id = 1, date = LocalDate.of(2026, 11, 1), workedMinutes = 540, status = AttendanceStatus.PRESENT),
+            AttendanceRecord(id = 2, date = LocalDate.of(2026, 11, 2), workedMinutes = 600, status = AttendanceStatus.PRESENT),
+            AttendanceRecord(id = 3, date = LocalDate.of(2026, 11, 3), workedMinutes = 0, status = AttendanceStatus.HOLIDAY)
+        )
+        val report = AttendanceCalculator.buildMonthlyReport(
+            yearMonth = ym,
+            records = records,
+            leaves = emptyList(),
+            rules = defaultRules,
+            today = LocalDate.of(2026, 11, 3)
+        )
+        assertEquals(2, report.presentDays)
+        assertEquals(1, report.holidayDays)
+        assertEquals(2, report.totalWorkingDays)
+        assertEquals(100.0, report.attendancePercentage, 0.01)
+    }
+
+    @Test
     fun buildMonthlyReport_aggregatesSavedRecordsAndLeavesAccurately() {
         val ym = YearMonth.of(2026, 11)
         val records = listOf(
-            AttendanceRecord(
-                id = 1,
-                date = LocalDate.of(2026, 11, 2),
-                workedMinutes = 480,
-                status = AttendanceStatus.PRESENT
-            ),
-            AttendanceRecord(
-                id = 2,
-                date = LocalDate.of(2026, 11, 3),
-                workedMinutes = 490,
-                status = AttendanceStatus.LATE
-            ),
-            AttendanceRecord(
-                id = 3,
-                date = LocalDate.of(2026, 11, 4),
-                workedMinutes = 260,
-                status = AttendanceStatus.HALF_DAY
-            )
+            AttendanceRecord(id = 1, date = LocalDate.of(2026, 11, 2), workedMinutes = 480, status = AttendanceStatus.PRESENT),
+            AttendanceRecord(id = 2, date = LocalDate.of(2026, 11, 3), workedMinutes = 490, status = AttendanceStatus.LATE),
+            AttendanceRecord(id = 3, date = LocalDate.of(2026, 11, 4), workedMinutes = 260, status = AttendanceStatus.HALF_DAY)
         )
         val leaves = listOf(
             LeaveRequest(
@@ -143,5 +150,18 @@ class AttendanceCalculatorTest {
         assertEquals(0, report.absentDays)
         assertEquals(1230L, report.totalWorkedMinutes)
         assertEquals(410L, report.averageWorkedMinutes)
+    }
+
+    @Test
+    fun time12hConversion_roundTripsCorrectly() {
+        assertEquals(0, DateTimeUtils.to24Hour(12, isPm = false))
+        assertEquals(9, DateTimeUtils.to24Hour(9, isPm = false))
+        assertEquals(12, DateTimeUtils.to24Hour(12, isPm = true))
+        assertEquals(21, DateTimeUtils.to24Hour(9, isPm = true))
+
+        val ninePm = DateTimeUtils.from24Hour(21, 15)
+        assertEquals(9, ninePm.hour12)
+        assertEquals(15, ninePm.minute)
+        assertTrue(ninePm.isPm)
     }
 }

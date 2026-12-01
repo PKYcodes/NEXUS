@@ -8,6 +8,22 @@ import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
+interface UserDao {
+
+    @Query("SELECT * FROM users WHERE identifier = :identifier LIMIT 1")
+    suspend fun findByIdentifier(identifier: String): UserEntity?
+
+    @Query("SELECT COUNT(*) FROM users")
+    suspend fun countUsers(): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(user: UserEntity): Long
+
+    @Query("UPDATE users SET passwordHash = :newHash WHERE identifier = :identifier")
+    suspend fun updatePassword(identifier: String, newHash: String)
+}
+
+@Dao
 interface AttendanceDao {
 
     @Query("SELECT * FROM attendance_records ORDER BY dateIso DESC")

@@ -3,6 +3,9 @@
     <cache-path
         name="exported_reports"
         path="reports/" />
+    <cache-path
+        name="app_updates"
+        path="updates/" />
     <files-path
         name="nexus_exports"
         path="exports/" />

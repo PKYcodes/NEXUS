@@ -9,6 +9,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+data class Time12h(
+    val hour12: Int, // 1..12
+    val minute: Int, // 0..59
+    val isPm: Boolean
+)
+
 object DateTimeUtils {
     private val dateDisplayFormatter = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.getDefault())
     private val shortDateFormatter = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.getDefault())
@@ -45,8 +51,29 @@ object DateTimeUtils {
         return Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalTime()
     }
 
-    fun toEpochMillis(date: LocalDate, hour: Int, minute: Int): Long {
-        val time = LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+    fun from24Hour(hour24: Int, minute: Int): Time12h {
+        val h24 = hour24.coerceIn(0, 23)
+        val isPm = h24 >= 12
+        val h12 = when {
+            h24 == 0 -> 12
+            h24 > 12 -> h24 - 12
+            else -> h24
+        }
+        return Time12h(hour12 = h12, minute = minute.coerceIn(0, 59), isPm = isPm)
+    }
+
+    fun to24Hour(hour12: Int, isPm: Boolean): Int {
+        val h12 = hour12.coerceIn(1, 12)
+        return when {
+            !isPm && h12 == 12 -> 0
+            isPm && h12 == 12 -> 12
+            isPm -> h12 + 12
+            else -> h12
+        }
+    }
+
+    fun toEpochMillis(date: LocalDate, hour24: Int, minute: Int): Long {
+        val time = LocalTime.of(hour24.coerceIn(0, 23), minute.coerceIn(0, 59))
         return date.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     }
 

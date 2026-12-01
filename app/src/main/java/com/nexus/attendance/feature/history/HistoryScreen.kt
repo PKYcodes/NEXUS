@@ -104,7 +104,6 @@ fun HistoryScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Date / Month filter chips
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
@@ -142,7 +141,6 @@ fun HistoryScreen(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Status filter chips
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
@@ -190,6 +188,7 @@ fun HistoryScreen(
         EditAttendanceDialog(
             date = target.date,
             existingRecord = target,
+            rules = state.rules,
             onDismiss = { editingRecord = null },
             onSave = { inMillis, outMillis, overrideStatus, notes ->
                 viewModel.editRecord(

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.nexus.attendance.core.util.DateTimeUtils
 import com.nexus.attendance.data.repository.NexusRepositoryImpl
 import com.nexus.attendance.domain.model.AttendanceRecord
+import com.nexus.attendance.domain.model.AttendanceRules
 import com.nexus.attendance.domain.model.AttendanceStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,6 +21,7 @@ data class HistoryUiState(
     val searchQuery: String = "",
     val selectedStatus: AttendanceStatus? = null,
     val selectedMonth: YearMonth? = null,
+    val rules: AttendanceRules = AttendanceRules(),
     val records: List<AttendanceRecord> = emptyList(),
     val totalCount: Int = 0
 )
@@ -34,10 +36,11 @@ class HistoryViewModel(
 
     val uiState: StateFlow<HistoryUiState> = combine(
         repository.allAttendanceFlow,
+        repository.rulesFlow,
         queryFlow,
         statusFilterFlow,
         monthFilterFlow
-    ) { allRecords, query, statusFilter, monthFilter ->
+    ) { allRecords, rules, query, statusFilter, monthFilter ->
         val trimmed = query.trim().lowercase()
         val filtered = allRecords.filter { rec ->
             val matchesStatus = statusFilter == null || rec.status == statusFilter
@@ -56,6 +59,7 @@ class HistoryViewModel(
             searchQuery = query,
             selectedStatus = statusFilter,
             selectedMonth = monthFilter,
+            rules = rules,
             records = filtered,
             totalCount = allRecords.size
         )

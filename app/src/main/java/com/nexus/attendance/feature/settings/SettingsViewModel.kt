@@ -3,6 +3,8 @@ package com.nexus.attendance.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.nexus.attendance.core.util.AppUpdateInfo
+import com.nexus.attendance.core.util.AppUpdateManager
 import com.nexus.attendance.core.util.LocationHelper
 import com.nexus.attendance.core.util.NotificationHelper
 import com.nexus.attendance.data.repository.NexusRepositoryImpl
@@ -16,12 +18,22 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 
 data class SettingsUiState(
     val preferences: AppPreferences = AppPreferences(),
     val rules: AttendanceRules = AttendanceRules(),
     val hasLocationPermission: Boolean = false,
     val hasNotificationPermission: Boolean = true,
+    val isFirebaseConnected: Boolean = false,
+    val firebaseAccountLabel: String? = null,
+    val isSyncing: Boolean = false,
+    val updateRepo: String = AppUpdateManager.DEFAULT_GITHUB_REPO,
+    val isCheckingUpdate: Boolean = false,
+    val isDownloadingUpdate: Boolean = false,
+    val downloadProgress: Float = 0f,
+    val availableUpdate: AppUpdateInfo? = null,
+    val downloadedApkFile: File? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null
 )
@@ -29,13 +41,21 @@ data class SettingsUiState(
 class SettingsViewModel(
     private val repository: NexusRepositoryImpl,
     private val locationHelper: LocationHelper,
-    private val notificationHelper: NotificationHelper
+    private val notificationHelper: NotificationHelper,
+    private val appUpdateManager: AppUpdateManager
 ) : ViewModel() {
 
     private val metaFlow = MutableStateFlow(SettingsMeta())
 
     private data class SettingsMeta(
         val permissionTick: Int = 0,
+        val isSyncing: Boolean = false,
+        val updateRepo: String = AppUpdateManager.DEFAULT_GITHUB_REPO,
+        val isCheckingUpdate: Boolean = false,
+        val isDownloadingUpdate: Boolean = false,
+        val downloadProgress: Float = 0f,
+        val availableUpdate: AppUpdateInfo? = null,
+        val downloadedApkFile: File? = null,
         val statusMessage: String? = null,
         val errorMessage: String? = null
     )
@@ -50,6 +70,15 @@ class SettingsViewModel(
             rules = rules,
             hasLocationPermission = locationHelper.hasLocationPermission(),
             hasNotificationPermission = notificationHelper.hasNotificationPermission(),
+            isFirebaseConnected = repository.isFirebaseSignedIn(),
+            firebaseAccountLabel = repository.firebaseUserSummary(),
+            isSyncing = meta.isSyncing,
+            updateRepo = meta.updateRepo,
+            isCheckingUpdate = meta.isCheckingUpdate,
+            isDownloadingUpdate = meta.isDownloadingUpdate,
+            downloadProgress = meta.downloadProgress,
+            availableUpdate = meta.availableUpdate,
+            downloadedApkFile = meta.downloadedApkFile,
             statusMessage = meta.statusMessage,
             errorMessage = meta.errorMessage
         )
@@ -61,6 +90,114 @@ class SettingsViewModel(
 
     fun refreshPermissions() {
         metaFlow.update { it.copy(permissionTick = it.permissionTick + 1) }
+    }
+
+    fun onUpdateRepoChange(repo: String) {
+        metaFlow.update { it.copy(updateRepo = repo) }
+    }
+
+    fun checkForAppUpdate() {
+        val repo = metaFlow.value.updateRepo.trim().ifBlank { AppUpdateManager.DEFAULT_GITHUB_REPO }
+        viewModelScope.launch {
+            metaFlow.update {
+                it.copy(
+                    isCheckingUpdate = true,
+                    statusMessage = null,
+                    errorMessage = null
+                )
+            }
+            appUpdateManager.checkForUpdate(repo)
+                .onSuccess { info ->
+                    metaFlow.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            availableUpdate = info,
+                            statusMessage = if (info.isUpdateAvailable) {
+                                "Update v${info.latestVersion} available! Tap Download & Install below."
+                            } else {
+                                "You are on the latest version (v${info.latestVersion})."
+                            }
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    metaFlow.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            errorMessage = err.message ?: "Unable to check for updates."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val update = metaFlow.value.availableUpdate ?: return
+        val existingApk = metaFlow.value.downloadedApkFile
+        if (existingApk != null && existingApk.exists()) {
+            appUpdateManager.installApk(existingApk)
+                .onFailure { err ->
+                    metaFlow.update { it.copy(errorMessage = err.message) }
+                }
+            return
+        }
+
+        viewModelScope.launch {
+            metaFlow.update {
+                it.copy(
+                    isDownloadingUpdate = true,
+                    downloadProgress = 0f,
+                    statusMessage = "Downloading v${update.latestVersion}...",
+                    errorMessage = null
+                )
+            }
+            appUpdateManager.downloadUpdateApk(update.apkDownloadUrl) { progress ->
+                metaFlow.update { it.copy(downloadProgress = progress) }
+            }.onSuccess { apkFile ->
+                metaFlow.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        downloadProgress = 1f,
+                        downloadedApkFile = apkFile,
+                        statusMessage = "Download complete. Launching Android installer..."
+                    )
+                }
+                appUpdateManager.installApk(apkFile)
+                    .onFailure { err ->
+                        metaFlow.update { it.copy(errorMessage = err.message) }
+                    }
+            }.onFailure { err ->
+                metaFlow.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        errorMessage = err.message ?: "Update download failed."
+                    )
+                }
+            }
+        }
+    }
+
+    fun syncCloudNow() {
+        viewModelScope.launch {
+            metaFlow.update { it.copy(isSyncing = true, statusMessage = null, errorMessage = null) }
+            repository.syncBidirectional()
+                .onSuccess { count ->
+                    metaFlow.update {
+                        it.copy(
+                            isSyncing = false,
+                            statusMessage = "Cloud sync complete • $count duty records backed up to Firebase."
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    metaFlow.update {
+                        it.copy(
+                            isSyncing = false,
+                            errorMessage = err.message ?: "Cloud sync failed."
+                        )
+                    }
+                }
+        }
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -122,11 +259,12 @@ class SettingsViewModel(
         fun factory(
             repository: NexusRepositoryImpl,
             locationHelper: LocationHelper,
-            notificationHelper: NotificationHelper
+            notificationHelper: NotificationHelper,
+            appUpdateManager: AppUpdateManager
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                SettingsViewModel(repository, locationHelper, notificationHelper) as T
+                SettingsViewModel(repository, locationHelper, notificationHelper, appUpdateManager) as T
         }
     }
 }

@@ -15,11 +15,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -27,6 +31,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -39,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,11 +54,13 @@ import com.nexus.attendance.domain.model.AttendanceRules
 import com.nexus.attendance.domain.model.ThemeMode
 import com.nexus.attendance.ui.components.ContactUsGlassCard
 import com.nexus.attendance.ui.components.DeveloperOptionsGlassCard
+import com.nexus.attendance.ui.components.GlassPrimaryButton
 import com.nexus.attendance.ui.components.GlassSecondaryButton
 import com.nexus.attendance.ui.components.GlassTextField
 import com.nexus.attendance.ui.components.LiquidGlassCard
 import com.nexus.attendance.ui.components.NexusAppFooter
 import com.nexus.attendance.ui.components.StatusPill
+import com.nexus.attendance.ui.components.Time12hPickerRow
 import com.nexus.attendance.ui.theme.NexusTheme
 import java.time.DayOfWeek
 
@@ -115,8 +123,127 @@ fun SettingsScreen(
             )
         }
 
-        // Appearance: Dark / Light / System
+        // Firebase Cloud Backup & Sync Card
         LiquidGlassCard(elevated = true) {
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Firebase Cloud Sync", style = MaterialTheme.typography.titleMedium, color = glass.textPrimary)
+                StatusPill(
+                    label = if (state.isFirebaseConnected) "Connected" else "Offline Local",
+                    color = if (state.isFirebaseConnected) glass.statusSuccess else glass.statusAmber
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (state.isFirebaseConnected) {
+                    "Signed in as ${state.firebaseAccountLabel ?: "Firebase User"}. Your duty logs, notes & rules auto-sync to Firestore."
+                } else {
+                    "Currently using offline device storage. Sign in with Gmail, Google, or Phone OTP to enable Firebase Cloud backup."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = glass.textSecondary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            GlassPrimaryButton(
+                text = "Sync Cloud Now",
+                onClick = viewModel::syncCloudNow,
+                loading = state.isSyncing,
+                icon = Icons.Rounded.CloudSync,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        // Direct In-App OTA Updater Card (Update without uninstalling)
+        LiquidGlassCard {
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("App Updates (OTA)", style = MaterialTheme.typography.titleMedium, color = glass.textPrimary)
+                StatusPill(
+                    label = "v${BuildConfig.VERSION_NAME}",
+                    color = glass.accentCyan
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Download & install new signed releases directly inside NEXUS without uninstalling or losing data.",
+                style = MaterialTheme.typography.bodySmall,
+                color = glass.textSecondary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            GlassTextField(
+                value = state.updateRepo,
+                onValueChange = viewModel::onUpdateRepoChange,
+                label = "GitHub Release Repo (owner/repo)",
+                placeholder = "PKYCODES/NEXUS"
+            )
+
+            val update = state.availableUpdate
+            if (update != null && update.isUpdateAvailable) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "New Version Available: v${update.latestVersion} (${update.releaseName})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = glass.statusSuccess
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = update.releaseNotes,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = glass.textSecondary
+                )
+            }
+
+            if (state.isDownloadingUpdate) {
+                Spacer(modifier = Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    progress = { state.downloadProgress },
+                    color = glass.accentCyan,
+                    trackColor = glass.divider,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Downloading ${(state.downloadProgress * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = glass.accentCyan
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                GlassSecondaryButton(
+                    text = if (state.isCheckingUpdate) "Checking..." else "Check Updates",
+                    onClick = viewModel::checkForAppUpdate,
+                    enabled = !state.isCheckingUpdate && !state.isDownloadingUpdate,
+                    icon = Icons.Rounded.SystemUpdate,
+                    modifier = Modifier.weight(1f)
+                )
+                if (update != null && update.isUpdateAvailable) {
+                    GlassPrimaryButton(
+                        text = if (state.downloadedApkFile != null) "Install Now" else "Download",
+                        onClick = viewModel::downloadAndInstallUpdate,
+                        loading = state.isDownloadingUpdate,
+                        icon = Icons.Rounded.Download,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Appearance: Dark / Light / System
+        LiquidGlassCard {
             Text("Appearance", style = MaterialTheme.typography.titleMedium, color = glass.textPrimary)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -168,13 +295,13 @@ fun SettingsScreen(
                 color = glass.textSecondary
             )
             Text(
-                text = "Weekly Off: ${state.rules.weeklyOffDays.joinToString(", ") { it.name.take(3) }.ifEmpty { "None" }}",
+                text = "Weekly Off (Chutti): ${state.rules.weeklyOffDays.joinToString(", ") { it.name.take(3) }.ifEmpty { "None" }}",
                 style = MaterialTheme.typography.bodySmall,
                 color = glass.textMuted
             )
             Spacer(modifier = Modifier.height(12.dp))
             GlassSecondaryButton(
-                text = "Configure Rules",
+                text = "Configure Rules (12h AM/PM)",
                 onClick = { showRulesDialog = true },
                 icon = Icons.Rounded.Tune,
                 modifier = Modifier.fillMaxWidth()
@@ -257,16 +384,13 @@ fun SettingsScreen(
             )
         }
 
-        // Contact Us & Links (GitHub, Public Email, Private Email, WhatsApp)
         ContactUsGlassCard()
 
-        // Expandable Developer Options
         DeveloperOptionsGlassCard(
             demoModeEnabled = state.preferences.demoModeEnabled,
             onToggleDemoMode = viewModel::setDemoModeEnabled
         )
 
-        // Account Logout Card
         LiquidGlassCard {
             Text("Session", style = MaterialTheme.typography.titleMedium, color = glass.textPrimary)
             Spacer(modifier = Modifier.height(6.dp))
@@ -285,7 +409,6 @@ fun SettingsScreen(
             )
         }
 
-        // Branded App Footer
         NexusAppFooter(compact = false)
     }
 
@@ -304,7 +427,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showLogoutConfirm = false },
             title = { Text("Log Out of NEXUS?") },
-            text = { Text("Your local attendance records will remain safely stored on this device.") },
+            text = { Text("Your local & Firebase cloud attendance records remain safely stored.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -354,57 +477,53 @@ private fun AttendanceRulesDialog(
     onDismiss: () -> Unit,
     onSave: (AttendanceRules) -> Unit
 ) {
-    var startHour by remember { mutableStateOf(currentRules.officeStartHour.toString()) }
-    var startMin by remember { mutableStateOf(currentRules.officeStartMinute.toString()) }
-    var endHour by remember { mutableStateOf(currentRules.officeEndHour.toString()) }
-    var endMin by remember { mutableStateOf(currentRules.officeEndMinute.toString()) }
+    val initStart = DateTimeUtils.from24Hour(currentRules.officeStartHour, currentRules.officeStartMinute)
+    val initEnd = DateTimeUtils.from24Hour(currentRules.officeEndHour, currentRules.officeEndMinute)
+
+    var startHour12 by remember { mutableStateOf(initStart.hour12.toString().padStart(2, '0')) }
+    var startMin by remember { mutableStateOf(initStart.minute.toString().padStart(2, '0')) }
+    var startIsPm by remember { mutableStateOf(initStart.isPm) }
+
+    var endHour12 by remember { mutableStateOf(initEnd.hour12.toString().padStart(2, '0')) }
+    var endMin by remember { mutableStateOf(initEnd.minute.toString().padStart(2, '0')) }
+    var endIsPm by remember { mutableStateOf(initEnd.isPm) }
+
     var graceMins by remember { mutableStateOf(currentRules.gracePeriodMinutes.toString()) }
     var lateMins by remember { mutableStateOf(currentRules.lateThresholdMinutes.toString()) }
     var minWorkHours by remember { mutableStateOf((currentRules.minWorkingMinutes / 60).toString()) }
     var breakMins by remember { mutableStateOf(currentRules.breakDurationMinutes.toString()) }
     var requireGps by remember { mutableStateOf(currentRules.requireGpsVerification) }
     var weeklyOffs by remember { mutableStateOf(currentRules.weeklyOffDays) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Configure Attendance Rules") },
         text = {
             Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.verticalScroll(rememberScrollState())
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassTextField(
-                        value = startHour,
-                        onValueChange = { startHour = it.filter(Char::isDigit).take(2) },
-                        label = "Start Hr (0-23)",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                    GlassTextField(
-                        value = startMin,
-                        onValueChange = { startMin = it.filter(Char::isDigit).take(2) },
-                        label = "Start Min",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassTextField(
-                        value = endHour,
-                        onValueChange = { endHour = it.filter(Char::isDigit).take(2) },
-                        label = "End Hr (0-23)",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                    GlassTextField(
-                        value = endMin,
-                        onValueChange = { endMin = it.filter(Char::isDigit).take(2) },
-                        label = "End Min",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                Time12hPickerRow(
+                    label = "Duty Start Time (12-hour AM / PM)",
+                    hour12Text = startHour12,
+                    onHour12Change = { startHour12 = it; errorMsg = null },
+                    minuteText = startMin,
+                    onMinuteChange = { startMin = it; errorMsg = null },
+                    isPm = startIsPm,
+                    onAmPmChange = { startIsPm = it; errorMsg = null }
+                )
+
+                Time12hPickerRow(
+                    label = "Duty Closing Time (12-hour AM / PM)",
+                    hour12Text = endHour12,
+                    onHour12Change = { endHour12 = it; errorMsg = null },
+                    minuteText = endMin,
+                    onMinuteChange = { endMin = it; errorMsg = null },
+                    isPm = endIsPm,
+                    onAmPmChange = { endIsPm = it; errorMsg = null }
+                )
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassTextField(
                         value = graceMins,
@@ -438,7 +557,14 @@ private fun AttendanceRulesDialog(
                     )
                 }
 
-                Text("Weekly Off Days", style = MaterialTheme.typography.labelMedium)
+                Column {
+                    Text("Weekly Off / Chutti Days", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = "Select ONLY the days you have weekly OFF (e.g. Sun).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NexusTheme.glass.textMuted
+                    )
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.horizontalScroll(rememberScrollState())
@@ -463,18 +589,40 @@ private fun AttendanceRulesDialog(
                     Text("Require GPS at Punch", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = requireGps, onCheckedChange = { requireGps = it })
                 }
+
+                if (errorMsg != null) {
+                    Text(
+                        text = errorMsg.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NexusTheme.glass.statusWarning
+                    )
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
+                    val sh12 = startHour12.toIntOrNull()
+                    val sm = startMin.toIntOrNull()
+                    val eh12 = endHour12.toIntOrNull()
+                    val em = endMin.toIntOrNull()
+                    if (sh12 == null || sh12 !in 1..12 || sm == null || sm !in 0..59) {
+                        errorMsg = "Enter a valid start time (1–12 hr, 00–59 min)."
+                        return@TextButton
+                    }
+                    if (eh12 == null || eh12 !in 1..12 || em == null || em !in 0..59) {
+                        errorMsg = "Enter a valid closing time (1–12 hr, 00–59 min)."
+                        return@TextButton
+                    }
+                    val start24 = DateTimeUtils.to24Hour(sh12, startIsPm)
+                    val end24 = DateTimeUtils.to24Hour(eh12, endIsPm)
                     val minHrs = (minWorkHours.toIntOrNull() ?: 8).coerceIn(1, 16)
                     onSave(
                         AttendanceRules(
-                            officeStartHour = startHour.toIntOrNull() ?: currentRules.officeStartHour,
-                            officeStartMinute = startMin.toIntOrNull() ?: currentRules.officeStartMinute,
-                            officeEndHour = endHour.toIntOrNull() ?: currentRules.officeEndHour,
-                            officeEndMinute = endMin.toIntOrNull() ?: currentRules.officeEndMinute,
+                            officeStartHour = start24,
+                            officeStartMinute = sm,
+                            officeEndHour = end24,
+                            officeEndMinute = em,
                             gracePeriodMinutes = graceMins.toIntOrNull() ?: currentRules.gracePeriodMinutes,
                             lateThresholdMinutes = lateMins.toIntOrNull() ?: currentRules.lateThresholdMinutes,
                             minWorkingMinutes = minHrs * 60,

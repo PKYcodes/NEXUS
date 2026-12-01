@@ -2,8 +2,10 @@ package com.nexus.attendance.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,14 +37,99 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.nexus.attendance.core.util.DateTimeUtils
 import com.nexus.attendance.domain.model.AttendanceRecord
+import com.nexus.attendance.domain.model.AttendanceRules
 import com.nexus.attendance.domain.model.AttendanceStatus
 import com.nexus.attendance.ui.theme.NexusTheme
 import java.time.LocalDate
+
+/**
+ * Clean 12-hour (AM / PM) time input row used in both EditAttendanceDialog and Settings Rules.
+ */
+@Composable
+fun Time12hPickerRow(
+    label: String,
+    hour12Text: String,
+    onHour12Change: (String) -> Unit,
+    minuteText: String,
+    onMinuteChange: (String) -> Unit,
+    isPm: Boolean,
+    onAmPmChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = NexusTheme.glass
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(text = label, style = MaterialTheme.typography.labelMedium)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            GlassTextField(
+                value = hour12Text,
+                onValueChange = { onHour12Change(it.filter(Char::isDigit).take(2)) },
+                label = "Hr (1–12)",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+            GlassTextField(
+                value = minuteText,
+                onValueChange = { onMinuteChange(it.filter(Char::isDigit).take(2)) },
+                label = "Min",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(glass.glassFill)
+                    .border(1.dp, glass.glassBorderTop.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .padding(3.dp)
+            ) {
+                AmPmPill(
+                    text = "AM",
+                    selected = !isPm,
+                    onClick = { onAmPmChange(false) }
+                )
+                AmPmPill(
+                    text = "PM",
+                    selected = isPm,
+                    onClick = { onAmPmChange(true) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AmPmPill(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val glass = NexusTheme.glass
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) glass.accentCyan.copy(alpha = 0.28f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 12.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) glass.accentCyan else glass.textMuted
+        )
+    }
+}
 
 /**
  * Displays an optional user-saved duty note (e.g., different company/site, early/late leave reason).
@@ -129,13 +216,14 @@ fun EditedRecordFooter(
 }
 
 /**
- * Reusable dialog to edit today's completed/active duty or any past date's attendance record,
- * including an optional Duty Note for company/site details or leave/shift reasons.
+ * Reusable 12-hour AM/PM dialog to edit today's completed/active duty or any past date's record.
+ * Defaults automatically to the user's configured [rules] shift start and end time.
  */
 @Composable
 fun EditAttendanceDialog(
     date: LocalDate,
     existingRecord: AttendanceRecord?,
+    rules: AttendanceRules = AttendanceRules(),
     onDismiss: () -> Unit,
     onSave: (
         checkInMillis: Long?,
@@ -148,18 +236,35 @@ fun EditAttendanceDialog(
     val existingIn = DateTimeUtils.epochToLocalTime(existingRecord?.checkInMillis)
     val existingOut = DateTimeUtils.epochToLocalTime(existingRecord?.checkOutMillis)
 
-    var inHour by remember(date, existingRecord) {
-        mutableStateOf((existingIn?.hour ?: 9).toString().padStart(2, '0'))
+    val defaultIn12 = DateTimeUtils.from24Hour(
+        hour24 = existingIn?.hour ?: rules.officeStartHour,
+        minute = existingIn?.minute ?: rules.officeStartMinute
+    )
+    val defaultOut12 = DateTimeUtils.from24Hour(
+        hour24 = existingOut?.hour ?: rules.officeEndHour,
+        minute = existingOut?.minute ?: rules.officeEndMinute
+    )
+
+    var inHour12 by remember(date, existingRecord, rules) {
+        mutableStateOf(defaultIn12.hour12.toString().padStart(2, '0'))
     }
-    var inMin by remember(date, existingRecord) {
-        mutableStateOf((existingIn?.minute ?: 30).toString().padStart(2, '0'))
+    var inMin by remember(date, existingRecord, rules) {
+        mutableStateOf(defaultIn12.minute.toString().padStart(2, '0'))
     }
-    var outHour by remember(date, existingRecord) {
-        mutableStateOf((existingOut?.hour ?: 18).toString().padStart(2, '0'))
+    var inIsPm by remember(date, existingRecord, rules) {
+        mutableStateOf(defaultIn12.isPm)
     }
-    var outMin by remember(date, existingRecord) {
-        mutableStateOf((existingOut?.minute ?: 30).toString().padStart(2, '0'))
+
+    var outHour12 by remember(date, existingRecord, rules) {
+        mutableStateOf(defaultOut12.hour12.toString().padStart(2, '0'))
     }
+    var outMin by remember(date, existingRecord, rules) {
+        mutableStateOf(defaultOut12.minute.toString().padStart(2, '0'))
+    }
+    var outIsPm by remember(date, existingRecord, rules) {
+        mutableStateOf(defaultOut12.isPm)
+    }
+
     var selectedOverride by remember(date, existingRecord) {
         mutableStateOf<AttendanceStatus?>(null)
     }
@@ -200,7 +305,7 @@ fun EditAttendanceDialog(
         },
         text = {
             Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.verticalScroll(rememberScrollState())
             ) {
                 Text(
@@ -228,53 +333,43 @@ fun EditAttendanceDialog(
                 }
 
                 if (requiresTimes) {
-                    Text("Check-In Time (24-hour)", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlassTextField(
-                            value = inHour,
-                            onValueChange = {
-                                inHour = it.filter(Char::isDigit).take(2)
-                                validationError = null
-                            },
-                            label = "Hour (0–23)",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f)
-                        )
-                        GlassTextField(
-                            value = inMin,
-                            onValueChange = {
-                                inMin = it.filter(Char::isDigit).take(2)
-                                validationError = null
-                            },
-                            label = "Min (0–59)",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    Time12hPickerRow(
+                        label = "Check-In Time (12-hour AM / PM)",
+                        hour12Text = inHour12,
+                        onHour12Change = {
+                            inHour12 = it
+                            validationError = null
+                        },
+                        minuteText = inMin,
+                        onMinuteChange = {
+                            inMin = it
+                            validationError = null
+                        },
+                        isPm = inIsPm,
+                        onAmPmChange = {
+                            inIsPm = it
+                            validationError = null
+                        }
+                    )
 
-                    Text("Check-Out Time (24-hour)", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlassTextField(
-                            value = outHour,
-                            onValueChange = {
-                                outHour = it.filter(Char::isDigit).take(2)
-                                validationError = null
-                            },
-                            label = "Hour (0–23)",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f)
-                        )
-                        GlassTextField(
-                            value = outMin,
-                            onValueChange = {
-                                outMin = it.filter(Char::isDigit).take(2)
-                                validationError = null
-                            },
-                            label = "Min (0–59)",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    Time12hPickerRow(
+                        label = "Check-Out Time (12-hour AM / PM)",
+                        hour12Text = outHour12,
+                        onHour12Change = {
+                            outHour12 = it
+                            validationError = null
+                        },
+                        minuteText = outMin,
+                        onMinuteChange = {
+                            outMin = it
+                            validationError = null
+                        },
+                        isPm = outIsPm,
+                        onAmPmChange = {
+                            outIsPm = it
+                            validationError = null
+                        }
+                    )
                 }
 
                 GlassTextField(
@@ -295,7 +390,7 @@ fun EditAttendanceDialog(
                 }
 
                 Text(
-                    text = "Leave Note blank for normal duty. Saving marks this record as Edited with today's date & time.",
+                    text = "Defaults follow your Settings shift (${DateTimeUtils.formatTime24(rules.officeStartHour, rules.officeStartMinute)} – ${DateTimeUtils.formatTime24(rules.officeEndHour, rules.officeEndMinute)}). Saving marks this record as Edited.",
                     style = MaterialTheme.typography.bodySmall,
                     color = glass.textMuted
                 )
@@ -308,20 +403,22 @@ fun EditAttendanceDialog(
                         onSave(null, null, selectedOverride, noteText)
                         return@TextButton
                     }
-                    val ih = inHour.toIntOrNull()
+                    val ih12 = inHour12.toIntOrNull()
                     val im = inMin.toIntOrNull()
-                    val oh = outHour.toIntOrNull()
+                    val oh12 = outHour12.toIntOrNull()
                     val om = outMin.toIntOrNull()
-                    if (ih == null || ih !in 0..23 || im == null || im !in 0..59) {
-                        validationError = "Enter a valid Check-In time (00:00 – 23:59)."
+                    if (ih12 == null || ih12 !in 1..12 || im == null || im !in 0..59) {
+                        validationError = "Enter a valid Check-In time (1–12 hr, 00–59 min)."
                         return@TextButton
                     }
-                    if (oh == null || oh !in 0..23 || om == null || om !in 0..59) {
-                        validationError = "Enter a valid Check-Out time (00:00 – 23:59)."
+                    if (oh12 == null || oh12 !in 1..12 || om == null || om !in 0..59) {
+                        validationError = "Enter a valid Check-Out time (1–12 hr, 00–59 min)."
                         return@TextButton
                     }
-                    val inMillis = DateTimeUtils.toEpochMillis(date, ih, im)
-                    val outMillis = DateTimeUtils.toEpochMillis(date, oh, om)
+                    val inHour24 = DateTimeUtils.to24Hour(ih12, inIsPm)
+                    val outHour24 = DateTimeUtils.to24Hour(oh12, outIsPm)
+                    val inMillis = DateTimeUtils.toEpochMillis(date, inHour24, im)
+                    val outMillis = DateTimeUtils.toEpochMillis(date, outHour24, om)
                     if (outMillis <= inMillis) {
                         validationError = "Check-Out time must be after Check-In time."
                         return@TextButton

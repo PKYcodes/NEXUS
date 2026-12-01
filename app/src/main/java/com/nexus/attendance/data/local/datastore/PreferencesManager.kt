@@ -33,10 +33,6 @@ class PreferencesManager(private val context: Context) {
         val IS_LOGGED_IN = booleanPreferencesKey("is_logged_in")
         val DEMO_MODE_ENABLED = booleanPreferencesKey("demo_mode_enabled")
 
-        // Local auth hash (no hardcoded credentials)
-        val AUTH_IDENTIFIER = stringPreferencesKey("auth_identifier")
-        val AUTH_PASSWORD_HASH = stringPreferencesKey("auth_password_hash")
-
         // User Profile
         val PROFILE_EMP_ID = stringPreferencesKey("profile_emp_id")
         val PROFILE_FULL_NAME = stringPreferencesKey("profile_full_name")
@@ -79,13 +75,13 @@ class PreferencesManager(private val context: Context) {
         val offSet = prefs[Keys.RULE_WEEKLY_OFFS]
             ?.mapNotNull { runCatching { DayOfWeek.valueOf(it) }.getOrNull() }
             ?.toSet()
-            ?: setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
+            ?: setOf(DayOfWeek.SUNDAY)
 
         AttendanceRules(
             officeStartHour = prefs[Keys.RULE_START_HOUR] ?: 9,
-            officeStartMinute = prefs[Keys.RULE_START_MIN] ?: 30,
+            officeStartMinute = prefs[Keys.RULE_START_MIN] ?: 0,
             officeEndHour = prefs[Keys.RULE_END_HOUR] ?: 18,
-            officeEndMinute = prefs[Keys.RULE_END_MIN] ?: 30,
+            officeEndMinute = prefs[Keys.RULE_END_MIN] ?: 0,
             lateThresholdMinutes = prefs[Keys.RULE_LATE_THRESHOLD] ?: 15,
             gracePeriodMinutes = prefs[Keys.RULE_GRACE_PERIOD] ?: 10,
             minWorkingMinutes = prefs[Keys.RULE_MIN_WORKING_MINS] ?: 480,
@@ -109,53 +105,22 @@ class PreferencesManager(private val context: Context) {
         )
     }
 
-    suspend fun verifyOrRegisterLocalAccount(
+    suspend fun setSessionActive(
         identifier: String,
-        password: String,
+        fullName: String,
+        email: String,
+        phone: String,
+        employeeId: String,
         rememberMe: Boolean
-    ): Result<UserProfile> {
-        val normalizedId = identifier.trim()
-        val passwordHash = sha256("$normalizedId::$password")
-        val currentPrefs = context.nexusDataStore.data.first()
-        val existingId = currentPrefs[Keys.AUTH_IDENTIFIER]
-        val existingHash = currentPrefs[Keys.AUTH_PASSWORD_HASH]
-
-        if (!existingId.isNullOrBlank() &&
-            existingId.equals(normalizedId, ignoreCase = true) &&
-            !existingHash.isNullOrBlank() &&
-            existingHash != passwordHash
-        ) {
-            return Result.failure(IllegalArgumentException("Incorrect password for $normalizedId."))
-        }
-
-        val isEmail = normalizedId.contains("@")
-        val derivedName = if (isEmail) {
-            normalizedId.substringBefore("@")
-                .split(".", "_", "-")
-                .filter { it.isNotBlank() }
-                .joinToString(" ") { part ->
-                    part.replaceFirstChar { it.uppercaseChar() }
-                }
-        } else {
-            "Employee ${normalizedId.uppercase()}"
-        }
-
+    ): UserProfile {
         context.nexusDataStore.edit { prefs ->
-            prefs[Keys.AUTH_IDENTIFIER] = normalizedId
-            prefs[Keys.AUTH_PASSWORD_HASH] = passwordHash
             prefs[Keys.IS_LOGGED_IN] = true
             prefs[Keys.REMEMBER_ME] = rememberMe
-            prefs[Keys.REMEMBERED_IDENTIFIER] = if (rememberMe) normalizedId else ""
-
-            if (prefs[Keys.PROFILE_FULL_NAME].isNullOrBlank()) {
-                prefs[Keys.PROFILE_FULL_NAME] = derivedName
-            }
-            if (prefs[Keys.PROFILE_EMP_ID].isNullOrBlank()) {
-                prefs[Keys.PROFILE_EMP_ID] = if (isEmail) "NX-${normalizedId.hashCode().and(0xFFF)}" else normalizedId.uppercase()
-            }
-            if (prefs[Keys.PROFILE_EMAIL].isNullOrBlank() && isEmail) {
-                prefs[Keys.PROFILE_EMAIL] = normalizedId
-            }
+            prefs[Keys.REMEMBERED_IDENTIFIER] = if (rememberMe) identifier else ""
+            if (fullName.isNotBlank()) prefs[Keys.PROFILE_FULL_NAME] = fullName
+            if (employeeId.isNotBlank()) prefs[Keys.PROFILE_EMP_ID] = employeeId
+            if (email.isNotBlank()) prefs[Keys.PROFILE_EMAIL] = email
+            if (phone.isNotBlank()) prefs[Keys.PROFILE_PHONE] = phone
             if (prefs[Keys.PROFILE_DEPARTMENT].isNullOrBlank()) {
                 prefs[Keys.PROFILE_DEPARTMENT] = "Operations"
             }
@@ -163,18 +128,7 @@ class PreferencesManager(private val context: Context) {
                 prefs[Keys.PROFILE_DESIGNATION] = "Team Member"
             }
         }
-
-        return Result.success(profileFlow.first())
-    }
-
-    suspend fun resetLocalPassword(identifier: String, newPassword: String): Result<Unit> {
-        val normalizedId = identifier.trim()
-        val newHash = sha256("$normalizedId::$newPassword")
-        context.nexusDataStore.edit { prefs ->
-            prefs[Keys.AUTH_IDENTIFIER] = normalizedId
-            prefs[Keys.AUTH_PASSWORD_HASH] = newHash
-        }
-        return Result.success(Unit)
+        return profileFlow.first()
     }
 
     suspend fun logout() {
@@ -231,7 +185,8 @@ class PreferencesManager(private val context: Context) {
         context.nexusDataStore.edit { it[Keys.DEMO_MODE_ENABLED] = enabled }
     }
 
-    private fun sha256(input: String): String {
+    fun hashPassword(normalizedIdentifier: String, password: String): String {
+        val input = "$normalizedIdentifier::nexus_v3::$password"
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
     }
