@@ -22,8 +22,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.CurrencyRupee
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -51,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexus.attendance.BuildConfig
 import com.nexus.attendance.core.util.DateTimeUtils
 import com.nexus.attendance.domain.model.AttendanceRules
+import com.nexus.attendance.domain.model.EmailAlertSettings
 import com.nexus.attendance.domain.model.ThemeMode
 import com.nexus.attendance.ui.components.ContactUsGlassCard
 import com.nexus.attendance.ui.components.DeveloperOptionsGlassCard
@@ -60,6 +65,8 @@ import com.nexus.attendance.ui.components.GlassTextField
 import com.nexus.attendance.ui.components.LiquidGlassCard
 import com.nexus.attendance.ui.components.NexusAppFooter
 import com.nexus.attendance.ui.components.StatusPill
+import com.nexus.attendance.domain.logic.SalaryCalculator
+import com.nexus.attendance.ui.components.SalaryRulesDialog
 import com.nexus.attendance.ui.components.Time12hPickerRow
 import com.nexus.attendance.ui.theme.NexusTheme
 import java.time.DayOfWeek
@@ -74,7 +81,13 @@ fun SettingsScreen(
     val glass = NexusTheme.glass
 
     var showRulesDialog by remember { mutableStateOf(false) }
+    var showSalaryRulesDialog by remember { mutableStateOf(false) }
+    var showEmailAlertsDialog by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val normalizedQuery = searchQuery.trim().lowercase()
+    fun matches(vararg keywords: String): Boolean =
+        normalizedQuery.isEmpty() || keywords.any { it.contains(normalizedQuery, ignoreCase = true) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -108,6 +121,21 @@ fun SettingsScreen(
             )
         }
 
+        GlassTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            label = "Search settings...",
+            placeholder = "salary, theme, rules, email, update, cloud, gps...",
+            leadingIcon = Icons.Rounded.Search,
+            trailingIcon = if (searchQuery.isNotEmpty()) {
+                {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = glass.textSecondary)
+                    }
+                }
+            } else null
+        )
+
         if (state.statusMessage != null) {
             Text(
                 text = state.statusMessage.orEmpty(),
@@ -124,6 +152,7 @@ fun SettingsScreen(
         }
 
         // Firebase Cloud Backup & Sync Card
+        if (matches("firebase", "cloud", "sync", "backup", "firestore", "account")) {
         LiquidGlassCard(elevated = true) {
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -156,7 +185,10 @@ fun SettingsScreen(
             )
         }
 
+        }
+
         // Direct In-App OTA Updater Card (Update without uninstalling)
+        if (matches("update", "ota", "version", "apk", "download", "github", "release")) {
         LiquidGlassCard {
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -242,7 +274,10 @@ fun SettingsScreen(
             }
         }
 
+        }
+
         // Appearance: Dark / Light / System
+        if (matches("appearance", "theme", "dark", "light", "system", "mode", "glass")) {
         LiquidGlassCard {
             Text("Appearance", style = MaterialTheme.typography.titleMedium, color = glass.textPrimary)
             Spacer(modifier = Modifier.height(4.dp))
@@ -270,7 +305,10 @@ fun SettingsScreen(
             }
         }
 
+        }
+
         // Configurable Attendance Rules
+        if (matches("attendance", "rules", "shift", "time", "start", "end", "late", "grace", "break", "weekly", "off", "sunday", "chutti", "gps")) {
         LiquidGlassCard {
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -308,7 +346,81 @@ fun SettingsScreen(
             )
         }
 
+                }
+
+        // Configurable Salary Rules Card
+        if (matches("salary", "pay", "money", "rupee", "monthly", "overtime", "ot", "sunday", "holiday", "26", "27", "30")) {
+        LiquidGlassCard {
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Salary Rules", style = MaterialTheme.typography.titleMedium, color = glass.textPrimary)
+                StatusPill(
+                    label = SalaryCalculator.formatCurrency(state.salaryRules.monthlySalary, state.salaryRules.currencySymbol) + "/mo",
+                    color = glass.statusSuccess
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Basis: ${state.salaryRules.basis.label} • Standard Duty: ${state.salaryRules.standardDutyHoursPerDay}h/day",
+                style = MaterialTheme.typography.bodySmall,
+                color = glass.textSecondary
+            )
+            Text(
+                text = "Paid Sunday: ${if (state.salaryRules.paidWeeklyOffEnabled) "Yes (8h pay)" else "No"} • Paid Holidays: ${if (state.salaryRules.paidHolidaysEnabled) "Yes" else "No"} • OT: ${if (state.salaryRules.overtimeEnabled) "${state.salaryRules.overtimeMultiplier}x" else "Off"}",
+                style = MaterialTheme.typography.bodySmall,
+                color = glass.textMuted
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            GlassSecondaryButton(
+                text = "Configure Salary Rules",
+                onClick = { showSalaryRulesDialog = true },
+                icon = Icons.Rounded.CurrencyRupee,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+                }
+
+        // Automated Boss / HR Email Alerts (Brevo 300/day Free API)
+        if (matches("email", "mail", "brevo", "boss", "manager", "hr", "auto", "alert", "smtp", "api")) {
+        LiquidGlassCard {
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Auto Email Alerts (Brevo)", style = MaterialTheme.typography.titleMedium, color = glass.textPrimary)
+                StatusPill(
+                    label = if (state.emailAlertSettings.enabled) "Active" else "Off",
+                    color = if (state.emailAlertSettings.enabled) glass.statusSuccess else glass.textMuted
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (state.emailAlertSettings.bossEmail.isNotBlank()) {
+                    "Auto-emails ${state.emailAlertSettings.bossEmail} silently on every Check-In & Check-Out."
+                } else {
+                    "Automatically email your Boss / HR on Check-In & Check-Out using your free Brevo API key."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = glass.textSecondary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            GlassSecondaryButton(
+                text = "Configure Auto Email",
+                onClick = { showEmailAlertsDialog = true },
+                icon = Icons.Rounded.Email,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        }
+
         // Notifications & Permissions
+        if (matches("notification", "reminder", "permission", "location", "gps", "alert")) {
         LiquidGlassCard {
             Text("Notifications & Permissions", style = MaterialTheme.typography.titleMedium, color = glass.textPrimary)
             Spacer(modifier = Modifier.height(10.dp))
@@ -365,7 +477,10 @@ fun SettingsScreen(
             }
         }
 
+        }
+
         // Security & Demo Mode
+        if (matches("security", "lock", "biometric", "demo", "sample", "data")) {
         LiquidGlassCard {
             Text("Security & Data", style = MaterialTheme.typography.titleMedium, color = glass.textPrimary)
             Spacer(modifier = Modifier.height(10.dp))
@@ -384,13 +499,21 @@ fun SettingsScreen(
             )
         }
 
-        ContactUsGlassCard()
+        }
 
+        if (matches("contact", "github", "email", "whatsapp", "support", "pky", "pankaj", "link")) {
+            ContactUsGlassCard()
+        }
+
+        if (matches("developer", "dev", "debug", "build", "room", "schema", "version", "rv group", "darbhanga")) {
         DeveloperOptionsGlassCard(
             demoModeEnabled = state.preferences.demoModeEnabled,
             onToggleDemoMode = viewModel::setDemoModeEnabled
         )
 
+        }
+
+        if (matches("session", "logout", "log out", "sign out", "account", "about")) {
         LiquidGlassCard {
             Text("Session", style = MaterialTheme.typography.titleMedium, color = glass.textPrimary)
             Spacer(modifier = Modifier.height(6.dp))
@@ -409,7 +532,98 @@ fun SettingsScreen(
             )
         }
 
+        }
+
         NexusAppFooter(compact = false)
+    }
+
+    if (showEmailAlertsDialog) {
+        var enabled by remember { mutableStateOf(state.emailAlertSettings.enabled) }
+        var apiKey by remember { mutableStateOf(state.emailAlertSettings.brevoApiKey) }
+        var senderEmail by remember { mutableStateOf(state.emailAlertSettings.senderEmail) }
+        var bossEmail by remember { mutableStateOf(state.emailAlertSettings.bossEmail) }
+        var copySelf by remember { mutableStateOf(state.emailAlertSettings.sendCopyToSelf) }
+
+        AlertDialog(
+            onDismissRequest = { showEmailAlertsDialog = false },
+            title = { Text("Auto Email Alerts (Brevo)") },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Enable Auto-Send on Punch", style = MaterialTheme.typography.titleSmall)
+                        Switch(checked = enabled, onCheckedChange = { enabled = it })
+                    }
+                    GlassTextField(
+                        value = bossEmail,
+                        onValueChange = { bossEmail = it },
+                        label = "Boss / Manager Email",
+                        placeholder = "boss@gmail.com"
+                    )
+                    GlassTextField(
+                        value = senderEmail,
+                        onValueChange = { senderEmail = it },
+                        label = "Verified Brevo Sender Email",
+                        placeholder = "yourmail@gmail.com"
+                    )
+                    GlassTextField(
+                        value = apiKey,
+                        onValueChange = { apiKey = it },
+                        label = "Brevo API Key (xkeysib-...)",
+                        placeholder = "Paste key from Brevo → SMTP & API"
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Send Copy to My Email Too", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = copySelf, onCheckedChange = { copySelf = it })
+                    }
+                    GlassSecondaryButton(
+                        text = "Send Test Email Now",
+                        onClick = {
+                            viewModel.sendTestBrevoEmail(
+                                EmailAlertSettings(enabled, apiKey, senderEmail, bossEmail, copySelf)
+                            )
+                            showEmailAlertsDialog = false
+                        },
+                        icon = Icons.Rounded.Email,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.saveEmailAlertSettings(
+                            EmailAlertSettings(enabled, apiKey, senderEmail, bossEmail, copySelf)
+                        )
+                        showEmailAlertsDialog = false
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEmailAlertsDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showSalaryRulesDialog) {
+        SalaryRulesDialog(
+            currentRules = state.salaryRules,
+            onDismiss = { showSalaryRulesDialog = false },
+            onSave = { updated ->
+                viewModel.saveSalaryRules(updated)
+                showSalaryRulesDialog = false
+            }
+        )
     }
 
     if (showRulesDialog) {

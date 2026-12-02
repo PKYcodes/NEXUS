@@ -6,6 +6,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
+/**
+ * Distinct bold display font family reserved exclusively for the NEXUS developer footer.
+ * To use a custom .ttf font, place it in res/font/ and replace FontFamily.Monospace with FontFamily(Font(R.font.your_font, FontWeight.Black)).
+ */
+val NexusFooterFontFamily: FontFamily = FontFamily.Monospace
+
 val NexusTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,

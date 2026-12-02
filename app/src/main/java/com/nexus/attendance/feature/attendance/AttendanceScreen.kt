@@ -39,6 +39,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +65,7 @@ import com.nexus.attendance.ui.components.GlassSecondaryButton
 import com.nexus.attendance.ui.components.GlassTextField
 import com.nexus.attendance.ui.components.LiquidGlassCard
 import com.nexus.attendance.ui.components.StatusPill
+import com.nexus.attendance.ui.components.Time12hPickerRow
 import com.nexus.attendance.ui.theme.NexusCoral
 import com.nexus.attendance.ui.theme.NexusCyan
 import com.nexus.attendance.ui.theme.NexusDeepNavy
@@ -339,8 +341,8 @@ fun AttendanceScreen(
             existingRecord = state.todayRecord,
             rules = state.rules,
             onDismiss = { showEditTodayDialog = false },
-            onSave = { inMillis, outMillis, overrideStatus, notes ->
-                viewModel.editTodayRecord(inMillis, outMillis, overrideStatus, notes)
+            onSave = { inMillis, outMillis, overrideStatus, notes, siteName, customPay ->
+                viewModel.editTodayRecord(inMillis, outMillis, overrideStatus, notes, siteName, customPay)
                 showEditTodayDialog = false
             }
         )
@@ -348,18 +350,68 @@ fun AttendanceScreen(
 
     if (state.showConfirmDialog) {
         var punchNote by remember { mutableStateOf("") }
+        var useCustomExitTime by remember { mutableStateOf(false) }
+        val initNow12 = remember { DateTimeUtils.from24Hour(now.hour, now.minute) }
+        var exitHour12 by remember { mutableStateOf(initNow12.hour12.toString().padStart(2, '0')) }
+        var exitMin by remember { mutableStateOf(initNow12.minute.toString().padStart(2, '0')) }
+        var exitIsPm by remember { mutableStateOf(initNow12.isPm) }
+        var exitError by remember { mutableStateOf<String?>(null) }
+
         val actionTitle = if (state.canCheckIn) "Confirm Check-In" else "Confirm Check-Out"
         val actionBody = if (state.canCheckIn) {
             "Record your check-in timestamp now at ${DateTimeUtils.formatLiveClock(now)}?"
         } else {
-            "Record your check-out timestamp now at ${DateTimeUtils.formatLiveClock(now)}? Your net working hours will be calculated automatically."
+            "Record your check-out now at ${DateTimeUtils.formatLiveClock(now)}, or set your actual exit time if you forgot to punch out earlier."
         }
         AlertDialog(
             onDismissRequest = viewModel::dismissConfirmDialog,
             title = { Text(actionTitle) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
                     Text(actionBody)
+
+                    if (state.canCheckOut) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Set Actual Exit Time",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = "Saves as normal Check-Out (not marked Edited)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = glass.textMuted
+                                )
+                            }
+                            Switch(
+                                checked = useCustomExitTime,
+                                onCheckedChange = {
+                                    useCustomExitTime = it
+                                    exitError = null
+                                }
+                            )
+                        }
+
+                        if (useCustomExitTime) {
+                            Time12hPickerRow(
+                                label = "Actual Exit Time (12-hour AM / PM)",
+                                hour12Text = exitHour12,
+                                onHour12Change = { exitHour12 = it; exitError = null },
+                                minuteText = exitMin,
+                                onMinuteChange = { exitMin = it; exitError = null },
+                                isPm = exitIsPm,
+                                onAmPmChange = { exitIsPm = it; exitError = null }
+                            )
+                        }
+                    }
+
                     GlassTextField(
                         value = punchNote,
                         onValueChange = { punchNote = it },
@@ -368,10 +420,43 @@ fun AttendanceScreen(
                         singleLine = false,
                         maxLines = 3
                     )
+
+                    if (exitError != null) {
+                        Text(
+                            text = exitError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = glass.statusWarning
+                        )
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { viewModel.confirmPunch(punchNote) }) {
+                TextButton(
+                    onClick = {
+                        if (state.canCheckOut && useCustomExitTime) {
+                            val h12 = exitHour12.toIntOrNull()
+                            val m = exitMin.toIntOrNull()
+                            if (h12 == null || h12 !in 1..12 || m == null || m !in 0..59) {
+                                exitError = "Enter a valid exit time (1–12 hr, 00–59 min)."
+                                return@TextButton
+                            }
+                            val h24 = DateTimeUtils.to24Hour(h12, exitIsPm)
+                            val chosenMillis = DateTimeUtils.toEpochMillis(LocalDate.now(), h24, m)
+                            val checkInMillis = state.todayRecord?.checkInMillis ?: 0L
+                            if (chosenMillis <= checkInMillis) {
+                                exitError = "Exit time must be after your Check-In time."
+                                return@TextButton
+                            }
+                            if (chosenMillis > System.currentTimeMillis() + 60_000L) {
+                                exitError = "Exit time cannot be in the future."
+                                return@TextButton
+                            }
+                            viewModel.confirmPunch(punchNote, customExitMillis = chosenMillis)
+                        } else {
+                            viewModel.confirmPunch(punchNote, customExitMillis = null)
+                        }
+                    }
+                ) {
                     Text("Confirm")
                 }
             },

@@ -7,7 +7,9 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
+import com.nexus.attendance.domain.logic.SalaryCalculator
 import com.nexus.attendance.domain.model.MonthlyReport
+import com.nexus.attendance.domain.model.SalaryBreakdown
 import com.nexus.attendance.domain.model.UserProfile
 import java.io.File
 import java.io.FileOutputStream
@@ -22,7 +24,8 @@ class ReportExporter(private val context: Context) {
 
     fun exportMonthlyCsv(
         report: MonthlyReport,
-        profile: UserProfile
+        profile: UserProfile,
+        salary: SalaryBreakdown? = null
     ): Result<File> = runCatching {
         val filename = "NEXUS_Attendance_${report.yearMonth}.csv"
         val outFile = File(reportsDir(), filename)
@@ -31,6 +34,9 @@ class ReportExporter(private val context: Context) {
         sb.appendLine("NEXUS Attendance Report,${report.yearMonth}")
         sb.appendLine("Employee,${escapeCsv(profile.fullName)},Employee ID,${escapeCsv(profile.employeeId)}")
         sb.appendLine("Department,${escapeCsv(profile.department)},Attendance %,${report.attendancePercentage}%")
+        if (salary != null) {
+            sb.appendLine("Estimated Salary,${escapeCsv(SalaryCalculator.formatCurrency(salary.estimatedTotalSalary, salary.currencySymbol))},Paid Days,${salary.totalPaidDays} (incl. ${salary.paidWeeklyOffDays} Sun),Overtime Pay,${escapeCsv(SalaryCalculator.formatCurrency(salary.overtimePay, salary.currencySymbol))}")
+        }
         sb.appendLine()
         sb.appendLine("Date,Status,Check-In,Check-Out,Worked Hours,Location,Duty Note,Edited,Edited On,Data Source")
         for (record in report.records) {
@@ -55,7 +61,8 @@ class ReportExporter(private val context: Context) {
 
     fun exportMonthlyPdf(
         report: MonthlyReport,
-        profile: UserProfile
+        profile: UserProfile,
+        salary: SalaryBreakdown? = null
     ): Result<File> = runCatching {
         val filename = "NEXUS_Attendance_${report.yearMonth}.pdf"
         val outFile = File(reportsDir(), filename)
@@ -124,7 +131,12 @@ class ReportExporter(private val context: Context) {
         canvas.drawText(summaryLine1, 36f, y, bodyPaint)
         y += 18f
         canvas.drawText(summaryLine2, 36f, y, bodyPaint)
-        y += 16f
+        y += 18f
+        if (salary != null) {
+            val salLine = "Net In-Hand: ${SalaryCalculator.formatCurrency(salary.netInHandSalary, salary.currencySymbol)}   |   Earned: ${SalaryCalculator.formatCurrency(salary.estimatedTotalSalary, salary.currencySymbol)}   |   Adv: -${SalaryCalculator.formatCurrency(salary.totalAdvances, salary.currencySymbol)}   |   Exp: +${SalaryCalculator.formatCurrency(salary.totalExpenses, salary.currencySymbol)}"
+            canvas.drawText(salLine, 36f, y, bodyPaint)
+            y += 16f
+        }
         canvas.drawLine(36f, y, pageWidth - 36f, y, linePaint)
 
         y += 26f

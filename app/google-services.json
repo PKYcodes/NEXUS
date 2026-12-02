@@ -12,20 +12,7 @@
           "package_name": "com.nexus.attendance"
         }
       },
-      "oauth_client": [
-        {
-          "client_id": "590714424893-j8a9un2i248ge6vm3087gc0vdc0jjub3.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.nexus.attendance",
-            "certificate_hash": "c438ab38d7554cdfc9dbc8c67c6cea0cf89e3648"
-          }
-        },
-        {
-          "client_id": "590714424893-5kebf2qhao6emnv2ig5tp2e8fitp8agd.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
+      "oauth_client": [],
       "api_key": [
         {
           "current_key": "AIzaSyDUIxUp2Cgurpa0zxuQQ6HhiPRW1VyIoio"
@@ -33,12 +20,7 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "590714424893-5kebf2qhao6emnv2ig5tp2e8fitp8agd.apps.googleusercontent.com",
-              "client_type": 3
-            }
-          ]
+          "other_platform_oauth_client": []
         }
       }
     }

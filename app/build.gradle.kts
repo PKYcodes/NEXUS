@@ -14,8 +14,8 @@ android {
         applicationId = "com.nexus.attendance"
         minSdk = 26
         targetSdk = 35
-        versionCode = System.getenv("NEXUS_VERSION_CODE")?.toIntOrNull() ?: 3
-        versionName = System.getenv("NEXUS_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.2.0"
+        versionCode = System.getenv("NEXUS_VERSION_CODE")?.toIntOrNull() ?: 5
+        versionName = System.getenv("NEXUS_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -40,7 +40,6 @@ android {
 
     buildTypes {
         debug {
-            // Keep exact package com.nexus.attendance so google-services.json works on Debug APK
             isMinifyEnabled = false
         }
         release {
@@ -101,6 +100,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.work.runtime.ktx)
 
     // Firebase Auth & Cloud Firestore
     implementation(platform(libs.firebase.bom))
@@ -111,6 +111,9 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services)
     implementation(libs.google.identity.googleid)
+
+    // Profile Photo / DP Loader
+    implementation(libs.coil.compose)
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.play.services)

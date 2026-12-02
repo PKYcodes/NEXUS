@@ -25,7 +25,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +72,7 @@ import com.nexus.attendance.feature.reports.ReportsViewModel
 import com.nexus.attendance.feature.settings.SettingsScreen
 import com.nexus.attendance.feature.settings.SettingsViewModel
 import com.nexus.attendance.ui.components.AuroraBackground
+import com.nexus.attendance.ui.components.BottomBarMicroFooter
 import com.nexus.attendance.ui.theme.NexusTheme
 
 @Composable
@@ -77,10 +86,28 @@ fun NexusAppRoot(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    val showBottomBar = currentRoute in PrimaryBottomNavItems.map { it.route }
+    val isPrimaryRoute = currentRoute in PrimaryBottomNavItems.map { it.route }
+    var isBottomBarVisible by remember { mutableStateOf(true) }
+
+    LaunchedEffect(currentRoute) {
+        isBottomBarVisible = true
+    }
+
+    val nestedScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -10f) {
+                    isBottomBarVisible = false
+                } else if (available.y > 10f) {
+                    isBottomBarVisible = true
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     AuroraBackground(animated = currentRoute == Routes.SPLASH || currentRoute == Routes.LOGIN) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().nestedScroll(nestedScrollConnection)) {
             NavHost(
                 navController = navController,
                 startDestination = Routes.SPLASH,
@@ -214,19 +241,27 @@ fun NexusAppRoot(
                 }
             }
 
-            AnimatedVisibility(
-                visible = showBottomBar,
-                enter = fadeIn() + slideInVertically { it },
-                exit = fadeOut() + slideOutVertically { it },
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
+                    .padding(horizontal = 18.dp, vertical = 4.dp)
             ) {
-                FloatingGlassBottomBar(
-                    currentRoute = currentRoute,
-                    onSelect = { route -> navigateTab(navController, route) }
-                )
+                AnimatedVisibility(
+                    visible = isPrimaryRoute && isBottomBarVisible,
+                    enter = fadeIn() + slideInVertically { it },
+                    exit = fadeOut() + slideOutVertically { it }
+                ) {
+                    FloatingGlassBottomBar(
+                        currentRoute = currentRoute,
+                        onSelect = { route -> navigateTab(navController, route) }
+                    )
+                }
+                if (isPrimaryRoute) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    BottomBarMicroFooter()
+                }
             }
         }
     }

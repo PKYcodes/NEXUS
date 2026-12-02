@@ -10,6 +10,8 @@ import com.nexus.attendance.core.util.NotificationHelper
 import com.nexus.attendance.data.repository.NexusRepositoryImpl
 import com.nexus.attendance.domain.model.AppPreferences
 import com.nexus.attendance.domain.model.AttendanceRules
+import com.nexus.attendance.domain.model.EmailAlertSettings
+import com.nexus.attendance.domain.model.SalaryRules
 import com.nexus.attendance.domain.model.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,6 +25,8 @@ import java.io.File
 data class SettingsUiState(
     val preferences: AppPreferences = AppPreferences(),
     val rules: AttendanceRules = AttendanceRules(),
+    val salaryRules: SalaryRules = SalaryRules(),
+    val emailAlertSettings: EmailAlertSettings = EmailAlertSettings(),
     val hasLocationPermission: Boolean = false,
     val hasNotificationPermission: Boolean = true,
     val isFirebaseConnected: Boolean = false,
@@ -63,11 +67,15 @@ class SettingsViewModel(
     val uiState: StateFlow<SettingsUiState> = combine(
         repository.preferencesFlow,
         repository.rulesFlow,
+        repository.salaryRulesFlow,
+        repository.emailAlertSettingsFlow,
         metaFlow
-    ) { prefs, rules, meta ->
+    ) { prefs, rules, salaryRules, emailAlerts, meta ->
         SettingsUiState(
             preferences = prefs,
             rules = rules,
+            salaryRules = salaryRules,
+            emailAlertSettings = emailAlerts,
             hasLocationPermission = locationHelper.hasLocationPermission(),
             hasNotificationPermission = notificationHelper.hasNotificationPermission(),
             isFirebaseConnected = repository.isFirebaseSignedIn(),
@@ -243,6 +251,55 @@ class SettingsViewModel(
                 .onFailure { err ->
                     metaFlow.update {
                         it.copy(errorMessage = err.message ?: "Invalid attendance rule configuration.")
+                    }
+                }
+        }
+    }
+
+    fun saveSalaryRules(salaryRules: SalaryRules) {
+        viewModelScope.launch {
+            repository.updateSalaryRules(salaryRules)
+                .onSuccess {
+                    metaFlow.update {
+                        it.copy(statusMessage = "Salary rules updated.", errorMessage = null)
+                    }
+                }
+                .onFailure { err ->
+                    metaFlow.update {
+                        it.copy(errorMessage = err.message ?: "Unable to save salary rules.")
+                    }
+                }
+        }
+    }
+
+    fun saveEmailAlertSettings(settings: EmailAlertSettings) {
+        viewModelScope.launch {
+            repository.saveEmailAlertSettings(settings)
+            metaFlow.update {
+                it.copy(
+                    statusMessage = if (settings.enabled) {
+                        "Auto Email Alerts saved & enabled (Brevo)."
+                    } else {
+                        "Auto Email Alerts saved (currently OFF)."
+                    },
+                    errorMessage = null
+                )
+            }
+        }
+    }
+
+    fun sendTestBrevoEmail(settings: EmailAlertSettings) {
+        viewModelScope.launch {
+            metaFlow.update { it.copy(statusMessage = "Sending test email via Brevo...", errorMessage = null) }
+            repository.sendTestBrevoEmail(settings)
+                .onSuccess {
+                    metaFlow.update {
+                        it.copy(statusMessage = "Test email sent successfully to ${settings.bossEmail.ifBlank { "your inbox" }}!", errorMessage = null)
+                    }
+                }
+                .onFailure { err ->
+                    metaFlow.update {
+                        it.copy(errorMessage = err.message ?: "Brevo test email failed.", statusMessage = null)
                     }
                 }
         }

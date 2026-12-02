@@ -45,6 +45,7 @@ import com.nexus.attendance.ui.components.GlassSecondaryButton
 import com.nexus.attendance.ui.components.GlassTextField
 import com.nexus.attendance.ui.components.LiquidGlassCard
 import com.nexus.attendance.ui.components.NexusAppFooter
+import com.nexus.attendance.ui.components.ProfileAvatar
 import com.nexus.attendance.ui.theme.NexusCyan
 import com.nexus.attendance.ui.theme.NexusDeepNavy
 import com.nexus.attendance.ui.theme.NexusTheme
@@ -88,20 +89,12 @@ fun ProfileScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(84.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(NexusCyan, NexusViolet)))
-                ) {
-                    Text(
-                        text = profile.initials,
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = NexusDeepNavy
-                    )
-                }
+                ProfileAvatar(
+                    photoUrl = profile.photoUrl,
+                    initials = profile.initials,
+                    size = 88.dp,
+                    initialsStyle = MaterialTheme.typography.headlineLarge
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = profile.fullName.ifBlank { "NEXUS Employee" },

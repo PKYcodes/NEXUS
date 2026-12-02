@@ -49,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nexus.attendance.BuildConfig
+import androidx.compose.ui.unit.sp
+import com.nexus.attendance.ui.theme.NexusFooterFontFamily
 import com.nexus.attendance.ui.theme.NexusTheme
 
 object NexusBrandInfo {
@@ -306,9 +308,11 @@ fun NexusAppFooter(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "Developed by ${NexusBrandInfo.DEVELOPER_NAME}",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                text = "DEVELOPED BY ${NexusBrandInfo.DEVELOPER_NAME.uppercase()}",
+                fontFamily = NexusFooterFontFamily,
+                fontWeight = FontWeight.Black,
+                fontSize = 13.sp,
+                letterSpacing = 1.8.sp,
                 color = glass.textPrimary,
                 textAlign = TextAlign.Center
             )
@@ -349,4 +353,23 @@ fun NexusAppFooter(
             }
         }
     }
+}
+
+
+/**
+ * Ultra-compact bold display signature sitting cleanly in the gap below the floating bottom bar.
+ */
+@Composable
+fun BottomBarMicroFooter(modifier: Modifier = Modifier) {
+    val glass = NexusTheme.glass
+    Text(
+        text = "DEVELOPED BY ${NexusBrandInfo.DEVELOPER_NAME.uppercase()}",
+        fontFamily = NexusFooterFontFamily,
+        fontWeight = FontWeight.Black,
+        fontSize = 10.sp,
+        letterSpacing = 2.2.sp,
+        color = glass.textSecondary.copy(alpha = 0.85f),
+        textAlign = TextAlign.Center,
+        modifier = modifier.fillMaxWidth()
+    )
 }

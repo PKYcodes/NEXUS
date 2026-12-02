@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexus.attendance.core.util.DateTimeUtils
+import com.nexus.attendance.domain.logic.SalaryCalculator
 import com.nexus.attendance.ui.components.GlassPrimaryButton
 import com.nexus.attendance.ui.components.GlassSecondaryButton
 import com.nexus.attendance.ui.components.LiquidGlassCard
@@ -171,6 +172,52 @@ fun ReportsScreen(
                             color = glass.accentViolet
                         )
                     }
+                }
+            }
+
+                        // Monthly Salary Calculation Breakdown Card
+            state.salaryBreakdown?.let { sal ->
+                LiquidGlassCard(elevated = true) {
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column {
+                            Text("Salary Calculation", style = MaterialTheme.typography.titleMedium, color = glass.textPrimary)
+                            Text(
+                                text = "${sal.basis.label} (${sal.divisorDays}d) • ${sal.sundaysInMonth} Sundays",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = glass.textMuted
+                            )
+                        }
+                        Text(
+                            text = SalaryCalculator.formatCurrency(sal.estimatedTotalSalary, sal.currencySymbol),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = glass.statusSuccess
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    ReportStatRow("Monthly Package", SalaryCalculator.formatCurrency(sal.monthlySalary, sal.currencySymbol), glass.accentCyan)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ReportStatRow("Per Day / Per Hour", "${SalaryCalculator.formatCurrency(sal.perDayRate, sal.currencySymbol)}/d • ${SalaryCalculator.formatCurrency(sal.perHourRate, sal.currencySymbol)}/hr", glass.accentViolet)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ReportStatRow("Worked Pay Days", "${sal.workedPayDays} d", glass.statusSuccess)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ReportStatRow("Paid Sundays / Weekly Off", "${sal.paidWeeklyOffDays} d", glass.accentCyan)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ReportStatRow("Paid Holidays", "${sal.paidHolidayDays} d", glass.statusAmber)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ReportStatRow("Base Earned (${sal.totalPaidDays}d)", SalaryCalculator.formatCurrency(sal.baseEarnedSalary, sal.currencySymbol), glass.statusSuccess)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ReportStatRow("Overtime (${DateTimeUtils.formatMinutesAsDuration(sal.overtimeMinutes)})", SalaryCalculator.formatCurrency(sal.overtimePay, sal.currencySymbol), glass.accentViolet)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ReportStatRow("Advances / Udhaar (-)", SalaryCalculator.formatCurrency(sal.totalAdvances, sal.currencySymbol), glass.statusWarning)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ReportStatRow("Expenses / Kharcha (+)", SalaryCalculator.formatCurrency(sal.totalExpenses, sal.currencySymbol), glass.statusSuccess)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ReportStatRow("Net In-Hand Salary", SalaryCalculator.formatCurrency(sal.netInHandSalary, sal.currencySymbol), glass.accentCyan)
                 }
             }
 

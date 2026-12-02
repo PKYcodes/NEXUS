@@ -69,3 +69,16 @@ interface LeaveDao {
     @Query("DELETE FROM leave_requests WHERE isDemo = 1")
     suspend fun deleteDemoLeaves()
 }
+
+@Dao
+interface SalaryTransactionDao {
+
+    @Query("SELECT * FROM salary_transactions ORDER BY dateIso DESC, createdAtMillis DESC")
+    fun observeAll(): Flow<List<SalaryTransactionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: SalaryTransactionEntity): Long
+
+    @Query("DELETE FROM salary_transactions WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}

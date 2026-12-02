@@ -190,13 +190,15 @@ fun HistoryScreen(
             existingRecord = target,
             rules = state.rules,
             onDismiss = { editingRecord = null },
-            onSave = { inMillis, outMillis, overrideStatus, notes ->
+            onSave = { inMillis, outMillis, overrideStatus, notes, siteName, customPay ->
                 viewModel.editRecord(
                     date = target.date,
                     checkInMillis = inMillis,
                     checkOutMillis = outMillis,
                     overrideStatus = overrideStatus,
-                    notes = notes
+                    notes = notes,
+                    siteName = siteName,
+                    customDailyPay = customPay
                 )
                 editingRecord = null
             }

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.CurrencyRupee
 import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WorkOff
@@ -37,6 +38,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,7 +55,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexus.attendance.core.util.DateTimeUtils
 import com.nexus.attendance.domain.model.AttendanceRecord
 import com.nexus.attendance.domain.model.AttendanceStatus
+import com.nexus.attendance.domain.logic.SalaryCalculator
 import com.nexus.attendance.ui.components.DutyNoteBanner
+import com.nexus.attendance.ui.components.ProfileAvatar
+import com.nexus.attendance.ui.components.AdvanceExpenseDialog
+import com.nexus.attendance.ui.components.SalaryRulesDialog
 import com.nexus.attendance.ui.components.EditAttendanceDialog
 import com.nexus.attendance.ui.components.EditedRecordFooter
 import com.nexus.attendance.ui.components.EmptyGlassState
@@ -87,6 +93,17 @@ fun DashboardScreen(
     val greeting = DateTimeUtils.greetingForHour(LocalTime.now().hour)
 
     var editingRecord by remember { mutableStateOf<AttendanceRecord?>(null) }
+    var liveTick by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state.todayRecord?.checkOutMillis) {
+        if (state.todayRecord != null && state.todayRecord?.checkOutMillis == null) {
+            while (true) {
+                liveTick = System.currentTimeMillis()
+                kotlinx.coroutines.delay(30_000L)
+            }
+        }
+    }
+    var showSalaryRulesDialog by remember { mutableStateOf(false) }
+    var showTxnDialog by remember { mutableStateOf(false) }
 
     if (state.isLoading) {
         LoadingGlassState("Loading dashboard...")
@@ -115,20 +132,11 @@ fun DashboardScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(NexusCyan, NexusViolet)))
-                    ) {
-                        Text(
-                            text = state.profile.initials,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = NexusDeepNavy
-                        )
-                    }
+                    ProfileAvatar(
+                        photoUrl = state.profile.photoUrl,
+                        initials = state.profile.initials,
+                        size = 48.dp
+                    )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
@@ -193,7 +201,14 @@ fun DashboardScreen(
                             color = glass.textMuted
                         )
                         Text(
-                            text = DateTimeUtils.formatMinutesAsDuration(todayRecord?.workedMinutes ?: 0L),
+                            text = DateTimeUtils.formatMinutesAsDuration(
+                                when {
+                                    todayRecord == null -> 0L
+                                    todayRecord.checkOutMillis != null -> todayRecord.workedMinutes
+                                    todayRecord.checkInMillis != null -> ((liveTick - todayRecord.checkInMillis) / 60_000L).coerceAtLeast(0L)
+                                    else -> 0L
+                                }
+                            ),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = glass.textPrimary
@@ -298,6 +313,128 @@ fun DashboardScreen(
                     icon = Icons.Rounded.AccessTime,
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+
+        // Salary Calculation Card right on Home
+        state.salaryBreakdown?.let { sal ->
+            item {
+                LiquidGlassCard(elevated = true) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(glass.statusSuccess.copy(alpha = 0.16f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CurrencyRupee,
+                                    contentDescription = "Salary",
+                                    tint = glass.statusSuccess,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Estimated Salary",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = glass.textPrimary
+                                )
+                                Text(
+                                    text = "${sal.basis.label} • ${SalaryCalculator.formatCurrency(sal.monthlySalary, sal.currencySymbol)}/mo",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = glass.textMuted
+                                )
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = SalaryCalculator.formatCurrency(sal.netInHandSalary, sal.currencySymbol),
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = glass.statusSuccess
+                            )
+                            if (sal.totalAdvances > 0.0 || sal.totalExpenses > 0.0) {
+                                Text(
+                                    text = "Net In-Hand",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = glass.textMuted
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column {
+                            Text("Paid Days", style = MaterialTheme.typography.bodySmall, color = glass.textMuted)
+                            Text(
+                                text = "${sal.totalPaidDays} d (${sal.paidWeeklyOffDays} Sun)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = glass.textPrimary
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Per Day", style = MaterialTheme.typography.bodySmall, color = glass.textMuted)
+                            Text(
+                                text = SalaryCalculator.formatCurrency(sal.perDayRate, sal.currencySymbol),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = glass.accentCyan
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("Overtime", style = MaterialTheme.typography.bodySmall, color = glass.textMuted)
+                            Text(
+                                text = "${DateTimeUtils.formatMinutesAsDuration(sal.overtimeMinutes)} (${SalaryCalculator.formatCurrency(sal.overtimePay, sal.currencySymbol)})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = glass.accentViolet
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    if (sal.totalAdvances > 0.0 || sal.totalExpenses > 0.0) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Advance: -${SalaryCalculator.formatCurrency(sal.totalAdvances, sal.currencySymbol)}  •  Kharcha: +${SalaryCalculator.formatCurrency(sal.totalExpenses, sal.currencySymbol)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = glass.statusAmber
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        GlassSecondaryButton(
+                            text = "Advance / Kharcha",
+                            onClick = { showTxnDialog = true },
+                            icon = Icons.Rounded.CurrencyRupee,
+                            tint = glass.statusAmber,
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassSecondaryButton(
+                            text = "Rules",
+                            onClick = { showSalaryRulesDialog = true },
+                            icon = Icons.Rounded.Edit,
+                            modifier = Modifier.weight(0.75f)
+                        )
+                    }
+                }
             }
         }
 
@@ -425,19 +562,42 @@ fun DashboardScreen(
         }
     }
 
+    if (showTxnDialog) {
+        AdvanceExpenseDialog(
+            onDismiss = { showTxnDialog = false },
+            onSave = { type, amount, note ->
+                viewModel.addTransaction(type, amount, note)
+                showTxnDialog = false
+            }
+        )
+    }
+
+    if (showSalaryRulesDialog) {
+        SalaryRulesDialog(
+            currentRules = state.salaryRules,
+            onDismiss = { showSalaryRulesDialog = false },
+            onSave = { updated ->
+                viewModel.updateSalaryRules(updated)
+                showSalaryRulesDialog = false
+            }
+        )
+    }
+
     editingRecord?.let { target ->
         EditAttendanceDialog(
             date = target.date,
             existingRecord = target,
             rules = state.rules,
             onDismiss = { editingRecord = null },
-            onSave = { inMillis, outMillis, overrideStatus, notes ->
+            onSave = { inMillis, outMillis, overrideStatus, notes, siteName, customPay ->
                 viewModel.editRecord(
                     date = target.date,
                     checkInMillis = inMillis,
                     checkOutMillis = outMillis,
                     overrideStatus = overrideStatus,
-                    notes = notes
+                    notes = notes,
+                    siteName = siteName,
+                    customDailyPay = customPay
                 )
                 editingRecord = null
             }
@@ -525,6 +685,26 @@ fun RecentAttendanceRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = glass.textSecondary
                 )
+                val siteBadge = listOfNotNull(
+                    record.siteName?.takeIf { it.isNotBlank() },
+                    record.customDailyPay?.takeIf { it > 0.0 }?.let { "₹${it.toLong()}/d" }
+                ).joinToString(" • ")
+                if (siteBadge.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "🏢 $siteBadge",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = glass.statusSuccess
+                    )
+                }
+                if (!record.locationLabel.isNullOrBlank() && record.locationLabel != "Manual Edit") {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "📍 ${record.locationLabel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = glass.accentCyan
+                    )
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(horizontalAlignment = Alignment.End) {

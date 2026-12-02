@@ -1,6 +1,12 @@
 package com.nexus.attendance.data.repository
 
 import android.app.Activity
+import android.content.Context
+import com.nexus.attendance.core.util.BrevoEmailService
+import com.nexus.attendance.core.util.DateTimeUtils
+import com.nexus.attendance.core.util.NotificationHelper
+import com.nexus.attendance.core.util.ShiftReminderScheduler
+import com.nexus.attendance.widget.NexusPunchWidgetProvider
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.PhoneAuthCredential
 import com.nexus.attendance.data.local.DemoDataSeeder
@@ -10,6 +16,8 @@ import com.nexus.attendance.data.local.db.AttendanceEntity
 import com.nexus.attendance.data.local.db.LeaveDao
 import com.nexus.attendance.data.local.db.LeaveEntity
 import com.nexus.attendance.data.local.db.UserDao
+import com.nexus.attendance.data.local.db.SalaryTransactionDao
+import com.nexus.attendance.data.local.db.SalaryTransactionEntity
 import com.nexus.attendance.data.local.db.UserEntity
 import com.nexus.attendance.data.remote.FirebaseCloudManager
 import com.nexus.attendance.domain.logic.AttendanceCalculator
@@ -18,9 +26,13 @@ import com.nexus.attendance.domain.model.AppPreferences
 import com.nexus.attendance.domain.model.AttendanceRecord
 import com.nexus.attendance.domain.model.AttendanceRules
 import com.nexus.attendance.domain.model.AttendanceStatus
+import com.nexus.attendance.domain.model.EmailAlertSettings
 import com.nexus.attendance.domain.model.LeaveRequest
 import com.nexus.attendance.domain.model.LeaveStatus
 import com.nexus.attendance.domain.model.LeaveType
+import com.nexus.attendance.domain.model.SalaryRules
+import com.nexus.attendance.domain.model.SalaryTransaction
+import com.nexus.attendance.domain.model.TransactionType
 import com.nexus.attendance.domain.model.ThemeMode
 import com.nexus.attendance.domain.model.UserProfile
 import com.nexus.attendance.domain.repository.NexusRepository
@@ -30,15 +42,20 @@ import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 
 class NexusRepositoryImpl(
+    private val appContext: Context,
     private val userDao: UserDao,
     private val attendanceDao: AttendanceDao,
     private val leaveDao: LeaveDao,
+    private val salaryTransactionDao: SalaryTransactionDao,
     private val preferencesManager: PreferencesManager,
-    private val firebaseCloudManager: FirebaseCloudManager
+    private val firebaseCloudManager: FirebaseCloudManager,
+    private val brevoEmailService: BrevoEmailService
 ) : NexusRepository {
 
     override val preferencesFlow: Flow<AppPreferences> = preferencesManager.preferencesFlow
     override val rulesFlow: Flow<AttendanceRules> = preferencesManager.rulesFlow
+    override val salaryRulesFlow: Flow<SalaryRules> = preferencesManager.salaryRulesFlow
+    val emailAlertSettingsFlow: Flow<EmailAlertSettings> = preferencesManager.emailAlertSettingsFlow
     override val profileFlow: Flow<UserProfile> = preferencesManager.profileFlow
 
     override val allAttendanceFlow: Flow<List<AttendanceRecord>> =
@@ -46,6 +63,9 @@ class NexusRepositoryImpl(
 
     override val allLeavesFlow: Flow<List<LeaveRequest>> =
         leaveDao.observeAll().map { entities -> entities.map { it.toDomain() } }
+
+    override val allTransactionsFlow: Flow<List<SalaryTransaction>> =
+        salaryTransactionDao.observeAll().map { entities -> entities.map { it.toDomain() } }
 
     override fun observeTodayAttendance(today: LocalDate): Flow<AttendanceRecord?> =
         attendanceDao.observeByDate(today.toString()).map { it?.toDomain() }
@@ -224,6 +244,8 @@ class NexusRepositoryImpl(
             ?: email.substringBefore("@").takeIf { it.isNotBlank() }
             ?: "NEXUS Member"
         val empId = "NX-${(fbUser.uid.hashCode() and 0xFFF).toString().padStart(3, '0')}"
+        val rawPhoto = fbUser.photoUrl?.toString().orEmpty()
+        val highResPhoto = rawPhoto.replace("=s96-c", "=s256-c")
 
         val profile = preferencesManager.setSessionActive(
             identifier = identifier,
@@ -231,6 +253,7 @@ class NexusRepositoryImpl(
             email = email,
             phone = phone,
             employeeId = empId,
+            photoUrl = highResPhoto,
             rememberMe = rememberMe
         )
         // Bidirectional cloud sync: restore cloud records first, then push any unsynced local records
@@ -252,7 +275,8 @@ class NexusRepositoryImpl(
             } else {
                 val cloudEditTime = cloudRec.editedAtMillis ?: 0L
                 val localEditTime = local.editedAtMillis ?: 0L
-                if (cloudEditTime > localEditTime) {
+                val cloudCompletedWhileLocalOpen = local.checkOutMillis == null && cloudRec.checkOutMillis != null
+                if (cloudEditTime > localEditTime || (cloudCompletedWhileLocalOpen && localEditTime == 0L)) {
                     attendanceDao.update(AttendanceEntity.fromDomain(cloudRec.copy(id = local.id)))
                 }
             }
@@ -265,6 +289,9 @@ class NexusRepositoryImpl(
         }
         snapshot.rules?.let { cloudRules ->
             preferencesManager.saveAttendanceRules(cloudRules)
+        }
+        snapshot.salaryRules?.let { cloudSalary ->
+            preferencesManager.saveSalaryRules(cloudSalary)
         }
 
         // Push all local non-demo records up to Firestore
@@ -279,6 +306,8 @@ class NexusRepositoryImpl(
         localLeaves.forEach { firebaseCloudManager.pushLeaveRequest(it) }
         firebaseCloudManager.pushProfile(profileFlow.first())
         firebaseCloudManager.pushRules(rulesFlow.first())
+        firebaseCloudManager.pushSalaryRules(salaryRulesFlow.first())
+        allTransactionsFlow.first().forEach { firebaseCloudManager.pushSalaryTransaction(it) }
         return localRecords.size
     }
 
@@ -339,6 +368,17 @@ class NexusRepositoryImpl(
         val newId = attendanceDao.insert(entity)
         val saved = entity.copy(id = newId).toDomain()
         firebaseCloudManager.pushAttendanceRecord(saved)
+        NexusPunchWidgetProvider.requestRefresh(appContext)
+        NotificationHelper(appContext).showOngoingPunchInNotification(
+            DateTimeUtils.formatEpochTime(saved.checkInMillis)
+        )
+        ShiftReminderScheduler.scheduleActiveDutyFollowUps(appContext, rulesFlow.first())
+        runCatching {
+            val emailSettings = emailAlertSettingsFlow.first()
+            if (emailSettings.enabled) {
+                brevoEmailService.sendPunchAlert(emailSettings, profileFlow.first(), saved, isCheckIn = true)
+            }
+        }
         saved
     }
 
@@ -390,6 +430,15 @@ class NexusRepositoryImpl(
         attendanceDao.update(updated)
         val saved = updated.toDomain()
         firebaseCloudManager.pushAttendanceRecord(saved)
+        NexusPunchWidgetProvider.requestRefresh(appContext)
+        NotificationHelper(appContext).cancelOngoingPunchInNotification()
+        ShiftReminderScheduler.cancelActiveDutyFollowUps(appContext)
+        runCatching {
+            val emailSettings = emailAlertSettingsFlow.first()
+            if (emailSettings.enabled) {
+                brevoEmailService.sendPunchAlert(emailSettings, profileFlow.first(), saved, isCheckIn = false)
+            }
+        }
         saved
     }
 
@@ -399,6 +448,8 @@ class NexusRepositoryImpl(
         checkOutMillis: Long?,
         overrideStatus: AttendanceStatus?,
         notes: String?,
+        siteName: String?,
+        customDailyPay: Double?,
         editedAtMillis: Long
     ): Result<AttendanceRecord> = runCatching {
         if (date.isAfter(LocalDate.now())) {
@@ -430,6 +481,8 @@ class NexusRepositoryImpl(
         }
 
         val cleanedNote = notes?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanedSite = siteName?.trim()?.takeIf { it.isNotEmpty() }
+        val validCustomPay = customDailyPay?.takeIf { it > 0.0 }
         val dateIso = date.toString()
         val existing = attendanceDao.getByDate(dateIso)
 
@@ -442,7 +495,9 @@ class NexusRepositoryImpl(
                 notes = cleanedNote,
                 isEdited = true,
                 editedAtMillis = editedAtMillis,
-                editReason = cleanedNote
+                editReason = cleanedNote,
+                siteName = cleanedSite,
+                customDailyPay = validCustomPay
             )
             attendanceDao.update(updated)
             updated.toDomain()
@@ -453,17 +508,20 @@ class NexusRepositoryImpl(
                 checkOutMillis = checkOutMillis,
                 workedMinutes = workedMinutes,
                 status = computedStatus.name,
-                locationLabel = "Manual Edit",
+                locationLabel = cleanedSite ?: "Manual Edit",
                 notes = cleanedNote,
                 isDemo = false,
                 isEdited = true,
                 editedAtMillis = editedAtMillis,
-                editReason = cleanedNote
+                editReason = cleanedNote,
+                siteName = cleanedSite,
+                customDailyPay = validCustomPay
             )
             val newId = attendanceDao.insert(created)
             created.copy(id = newId).toDomain()
         }
         firebaseCloudManager.pushAttendanceRecord(saved)
+        NexusPunchWidgetProvider.requestRefresh(appContext)
         saved
     }
 
@@ -517,6 +575,29 @@ class NexusRepositoryImpl(
         firebaseCloudManager.pushProfile(profile)
     }
 
+    override suspend fun addSalaryTransaction(
+        type: TransactionType,
+        amount: Double,
+        note: String,
+        date: LocalDate
+    ): Result<SalaryTransaction> = runCatching {
+        if (amount <= 0.0) throw IllegalArgumentException("Amount must be greater than zero.")
+        val entity = SalaryTransactionEntity(
+            dateIso = date.toString(),
+            type = type.name,
+            amount = amount,
+            note = note.trim().ifBlank { type.label }
+        )
+        val id = salaryTransactionDao.insert(entity)
+        val saved = entity.copy(id = id).toDomain()
+        firebaseCloudManager.pushSalaryTransaction(saved)
+        saved
+    }
+
+    override suspend fun deleteSalaryTransaction(id: Long): Result<Unit> = runCatching {
+        salaryTransactionDao.deleteById(id)
+    }
+
     override suspend fun updateAttendanceRules(rules: AttendanceRules): Result<Unit> = runCatching {
         val check = Validators.validateAttendanceRules(rules)
         if (!check.isValid) {
@@ -524,6 +605,24 @@ class NexusRepositoryImpl(
         }
         preferencesManager.saveAttendanceRules(rules)
         firebaseCloudManager.pushRules(rules)
+        val prefs = preferencesFlow.first()
+        ShiftReminderScheduler.syncReminders(appContext, prefs.dailyReminderEnabled, rules)
+    }
+
+    override suspend fun updateSalaryRules(rules: SalaryRules): Result<Unit> = runCatching {
+        if (rules.monthlySalary <= 0.0) throw IllegalArgumentException("Monthly salary must be greater than zero.")
+        if (rules.standardDutyHoursPerDay !in 1..24) throw IllegalArgumentException("Daily duty hours must be between 1 and 24.")
+        preferencesManager.saveSalaryRules(rules)
+        firebaseCloudManager.pushSalaryRules(rules)
+    }
+
+    suspend fun saveEmailAlertSettings(settings: EmailAlertSettings) {
+        preferencesManager.saveEmailAlertSettings(settings)
+    }
+
+    suspend fun sendTestBrevoEmail(settings: EmailAlertSettings): Result<Unit> {
+        preferencesManager.saveEmailAlertSettings(settings)
+        return brevoEmailService.sendTestEmail(settings, profileFlow.first())
     }
 
     override suspend fun setThemeMode(mode: ThemeMode) = preferencesManager.setThemeMode(mode)
@@ -531,8 +630,10 @@ class NexusRepositoryImpl(
     override suspend fun setNotificationsEnabled(enabled: Boolean) =
         preferencesManager.setNotificationsEnabled(enabled)
 
-    override suspend fun setDailyReminderEnabled(enabled: Boolean) =
+    override suspend fun setDailyReminderEnabled(enabled: Boolean) {
         preferencesManager.setDailyReminderEnabled(enabled)
+        ShiftReminderScheduler.syncReminders(appContext, enabled, rulesFlow.first())
+    }
 
     override suspend fun setBiometricLockEnabled(enabled: Boolean) =
         preferencesManager.setBiometricLockEnabled(enabled)

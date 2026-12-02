@@ -95,7 +95,9 @@ class AttendanceViewModel(
         checkInMillis: Long?,
         checkOutMillis: Long?,
         overrideStatus: AttendanceStatus?,
-        notes: String?
+        notes: String?,
+        siteName: String? = null,
+        customDailyPay: Double? = null
     ) {
         viewModelScope.launch {
             _transient.update { it.copy(isProcessing = true, errorMessage = null, feedbackMessage = null) }
@@ -104,7 +106,9 @@ class AttendanceViewModel(
                 checkInMillis = checkInMillis,
                 checkOutMillis = checkOutMillis,
                 overrideStatus = overrideStatus,
-                notes = notes
+                notes = notes,
+                siteName = siteName,
+                customDailyPay = customDailyPay
             ).onSuccess { updated ->
                 _transient.update {
                     it.copy(
@@ -123,7 +127,7 @@ class AttendanceViewModel(
         }
     }
 
-    fun confirmPunch(optionalNote: String? = null) {
+    fun confirmPunch(optionalNote: String? = null, customExitMillis: Long? = null) {
         val current = uiState.value
         _transient.update { it.copy(showConfirmDialog = false, isProcessing = true, errorMessage = null) }
 
@@ -148,6 +152,7 @@ class AttendanceViewModel(
 
             val prefs = repository.preferencesFlow.first()
             val nowMillis = System.currentTimeMillis()
+            val exitMillis = customExitMillis ?: nowMillis
             val result = if (current.canCheckIn) {
                 repository.checkIn(
                     date = LocalDate.now(),
@@ -158,7 +163,7 @@ class AttendanceViewModel(
             } else {
                 repository.checkOut(
                     date = LocalDate.now(),
-                    timestampMillis = nowMillis,
+                    timestampMillis = exitMillis,
                     locationLabel = capturedLocation,
                     notes = optionalNote
                 )

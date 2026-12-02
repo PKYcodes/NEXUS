@@ -229,7 +229,9 @@ fun EditAttendanceDialog(
         checkInMillis: Long?,
         checkOutMillis: Long?,
         overrideStatus: AttendanceStatus?,
-        notes: String?
+        notes: String?,
+        siteName: String?,
+        customDailyPay: Double?
     ) -> Unit
 ) {
     val glass = NexusTheme.glass
@@ -266,15 +268,28 @@ fun EditAttendanceDialog(
     }
 
     var selectedOverride by remember(date, existingRecord) {
-        mutableStateOf<AttendanceStatus?>(null)
+        mutableStateOf(
+            if (existingRecord?.status == AttendanceStatus.CHECKED_IN && existingRecord.checkOutMillis == null) {
+                AttendanceStatus.CHECKED_IN
+            } else {
+                null
+            }
+        )
     }
     var noteText by remember(date, existingRecord) {
         mutableStateOf(existingRecord?.notes ?: existingRecord?.editReason.orEmpty())
+    }
+    var siteNameText by remember(date, existingRecord) {
+        mutableStateOf(existingRecord?.siteName.orEmpty())
+    }
+    var customPayText by remember(date, existingRecord) {
+        mutableStateOf(existingRecord?.customDailyPay?.toLong()?.toString().orEmpty())
     }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     val statusOptions: List<AttendanceStatus?> = listOf(
         null,
+        AttendanceStatus.CHECKED_IN,
         AttendanceStatus.PRESENT,
         AttendanceStatus.LATE,
         AttendanceStatus.HALF_DAY,
@@ -283,10 +298,13 @@ fun EditAttendanceDialog(
         AttendanceStatus.HOLIDAY
     )
 
-    val requiresTimes = selectedOverride == null ||
+    val isStillCheckedIn = selectedOverride == AttendanceStatus.CHECKED_IN
+    val requiresCheckIn = selectedOverride == null ||
+        isStillCheckedIn ||
         selectedOverride == AttendanceStatus.PRESENT ||
         selectedOverride == AttendanceStatus.LATE ||
         selectedOverride == AttendanceStatus.HALF_DAY
+    val requiresCheckOut = requiresCheckIn && !isStillCheckedIn
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -332,7 +350,7 @@ fun EditAttendanceDialog(
                     }
                 }
 
-                if (requiresTimes) {
+                if (requiresCheckIn) {
                     Time12hPickerRow(
                         label = "Check-In Time (12-hour AM / PM)",
                         hour12Text = inHour12,
@@ -352,6 +370,7 @@ fun EditAttendanceDialog(
                         }
                     )
 
+                    if (requiresCheckOut) {
                     Time12hPickerRow(
                         label = "Check-Out Time (12-hour AM / PM)",
                         hour12Text = outHour12,
@@ -370,13 +389,32 @@ fun EditAttendanceDialog(
                             validationError = null
                         }
                     )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassTextField(
+                        value = siteNameText,
+                        onValueChange = { siteNameText = it },
+                        label = "Company / Site (Opt.)",
+                        placeholder = "e.g. Alipur",
+                        modifier = Modifier.weight(1.2f)
+                    )
+                    GlassTextField(
+                        value = customPayText,
+                        onValueChange = { customPayText = it.filter(Char::isDigit).take(6) },
+                        label = "Day Pay ₹ (Opt.)",
+                        placeholder = "Auto",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
                 GlassTextField(
                     value = noteText,
                     onValueChange = { noteText = it },
                     label = "Duty Note (Optional)",
-                    placeholder = "e.g. Worked at another company/site, early/late leave reason...",
+                    placeholder = "e.g. Early/late leave reason or extra work details...",
                     singleLine = false,
                     maxLines = 3
                 )
@@ -399,31 +437,35 @@ fun EditAttendanceDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (!requiresTimes) {
-                        onSave(null, null, selectedOverride, noteText)
+                    if (!requiresCheckIn) {
+                        onSave(null, null, selectedOverride, noteText, siteNameText, customPayText.toDoubleOrNull())
                         return@TextButton
                     }
                     val ih12 = inHour12.toIntOrNull()
                     val im = inMin.toIntOrNull()
-                    val oh12 = outHour12.toIntOrNull()
-                    val om = outMin.toIntOrNull()
                     if (ih12 == null || ih12 !in 1..12 || im == null || im !in 0..59) {
                         validationError = "Enter a valid Check-In time (1–12 hr, 00–59 min)."
                         return@TextButton
                     }
+                    val inHour24 = DateTimeUtils.to24Hour(ih12, inIsPm)
+                    val inMillis = DateTimeUtils.toEpochMillis(date, inHour24, im)
+                    if (!requiresCheckOut) {
+                        onSave(inMillis, null, AttendanceStatus.CHECKED_IN, noteText, siteNameText, customPayText.toDoubleOrNull())
+                        return@TextButton
+                    }
+                    val oh12 = outHour12.toIntOrNull()
+                    val om = outMin.toIntOrNull()
                     if (oh12 == null || oh12 !in 1..12 || om == null || om !in 0..59) {
                         validationError = "Enter a valid Check-Out time (1–12 hr, 00–59 min)."
                         return@TextButton
                     }
-                    val inHour24 = DateTimeUtils.to24Hour(ih12, inIsPm)
                     val outHour24 = DateTimeUtils.to24Hour(oh12, outIsPm)
-                    val inMillis = DateTimeUtils.toEpochMillis(date, inHour24, im)
                     val outMillis = DateTimeUtils.toEpochMillis(date, outHour24, om)
                     if (outMillis <= inMillis) {
                         validationError = "Check-Out time must be after Check-In time."
                         return@TextButton
                     }
-                    onSave(inMillis, outMillis, selectedOverride, noteText)
+                    onSave(inMillis, outMillis, selectedOverride, noteText, siteNameText, customPayText.toDoubleOrNull())
                 }
             ) {
                 Text("Save Changes")

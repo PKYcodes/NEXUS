@@ -141,7 +141,9 @@ class CalendarViewModel(
         checkInMillis: Long?,
         checkOutMillis: Long?,
         overrideStatus: AttendanceStatus?,
-        notes: String?
+        notes: String?,
+        siteName: String? = null,
+        customDailyPay: Double? = null
     ) {
         viewModelScope.launch {
             repository.editAttendanceRecord(
@@ -149,7 +151,9 @@ class CalendarViewModel(
                 checkInMillis = checkInMillis,
                 checkOutMillis = checkOutMillis,
                 overrideStatus = overrideStatus,
-                notes = notes
+                notes = notes,
+                siteName = siteName,
+                customDailyPay = customDailyPay
             ).onSuccess {
                 feedbackFlow.value = "Duty record saved and marked as Edited." to null
             }.onFailure { err ->

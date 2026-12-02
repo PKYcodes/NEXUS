@@ -34,20 +34,22 @@ data class AttendanceRecord(
     val isDemo: Boolean = false,
     val isEdited: Boolean = false,
     val editedAtMillis: Long? = null,
-    val editReason: String? = null
+    val editReason: String? = null,
+    val siteName: String? = null,
+    val customDailyPay: Double? = null
 )
 
 data class AttendanceRules(
     val officeStartHour: Int = 9,
-    val officeStartMinute: Int = 30,
+    val officeStartMinute: Int = 0,
     val officeEndHour: Int = 18,
-    val officeEndMinute: Int = 30,
+    val officeEndMinute: Int = 0,
     val lateThresholdMinutes: Int = 15,
     val gracePeriodMinutes: Int = 10,
-    val minWorkingMinutes: Int = 480, // 8 hours
-    val halfDayMinutes: Int = 240,    // 4 hours
+    val minWorkingMinutes: Int = 480,
+    val halfDayMinutes: Int = 240,
     val breakDurationMinutes: Int = 60,
-    val weeklyOffDays: Set<DayOfWeek> = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
+    val weeklyOffDays: Set<DayOfWeek> = setOf(DayOfWeek.SUNDAY),
     val requireGpsVerification: Boolean = false
 ) {
     val officeStartTime: LocalTime
@@ -56,6 +58,61 @@ data class AttendanceRules(
     val officeEndTime: LocalTime
         get() = LocalTime.of(officeEndHour.coerceIn(0, 23), officeEndMinute.coerceIn(0, 59))
 }
+
+enum class SalaryBasis(val label: String, val description: String) {
+    MONTH_DAYS_30("30 Days Fixed", "Monthly ÷ 30 days"),
+    CALENDAR_DAYS("Calendar Days", "Monthly ÷ 28/30/31 days"),
+    WORKING_DAYS_AUTO("Auto Working (26/27d)", "Monthly ÷ auto working days (excl. Sundays)")
+}
+
+data class SalaryRules(
+    val monthlySalary: Double = 20_000.0,
+    val basis: SalaryBasis = SalaryBasis.MONTH_DAYS_30,
+    val standardDutyHoursPerDay: Int = 8,
+    val paidWeeklyOffEnabled: Boolean = true,
+    val paidHolidaysEnabled: Boolean = true,
+    val overtimeEnabled: Boolean = true,
+    val overtimeMultiplier: Double = 1.0,
+    val currencySymbol: String = "₹"
+)
+
+enum class TransactionType(val label: String) {
+    ADVANCE("Advance / Udhaar"),
+    EXPENSE("Expense / Kharcha")
+}
+
+data class SalaryTransaction(
+    val id: Long = 0L,
+    val date: LocalDate,
+    val type: TransactionType,
+    val amount: Double,
+    val note: String,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+data class SalaryBreakdown(
+    val yearMonth: YearMonth,
+    val currencySymbol: String,
+    val monthlySalary: Double,
+    val basis: SalaryBasis,
+    val divisorDays: Int,
+    val autoWorkingDaysInMonth: Int,
+    val sundaysInMonth: Int,
+    val perDayRate: Double,
+    val perHourRate: Double,
+    val workedPayDays: Double,
+    val paidWeeklyOffDays: Int,
+    val paidHolidayDays: Int,
+    val unpaidAbsentDays: Int,
+    val totalPaidDays: Double,
+    val baseEarnedSalary: Double,
+    val overtimeMinutes: Long,
+    val overtimePay: Double,
+    val estimatedTotalSalary: Double,
+    val totalAdvances: Double = 0.0,
+    val totalExpenses: Double = 0.0,
+    val netInHandSalary: Double = estimatedTotalSalary
+)
 
 enum class LeaveType(val label: String) {
     CASUAL("Casual Leave"),
@@ -91,6 +148,7 @@ data class UserProfile(
     val designation: String = "",
     val phone: String = "",
     val officeLocation: String = "",
+    val photoUrl: String = "",
     val isDemo: Boolean = false
 ) {
     val initials: String
@@ -150,4 +208,12 @@ data class AppPreferences(
     val rememberedIdentifier: String = "",
     val isLoggedIn: Boolean = false,
     val demoModeEnabled: Boolean = false
+)
+
+data class EmailAlertSettings(
+    val enabled: Boolean = false,
+    val brevoApiKey: String = "",
+    val senderEmail: String = "",
+    val bossEmail: String = "",
+    val sendCopyToSelf: Boolean = true
 )

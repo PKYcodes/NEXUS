@@ -6,6 +6,9 @@ import com.nexus.attendance.domain.model.AttendanceRules
 import com.nexus.attendance.domain.model.AttendanceStatus
 import com.nexus.attendance.domain.model.LeaveRequest
 import com.nexus.attendance.domain.model.LeaveType
+import com.nexus.attendance.domain.model.SalaryRules
+import com.nexus.attendance.domain.model.SalaryTransaction
+import com.nexus.attendance.domain.model.TransactionType
 import com.nexus.attendance.domain.model.ThemeMode
 import com.nexus.attendance.domain.model.UserProfile
 import kotlinx.coroutines.flow.Flow
@@ -14,9 +17,11 @@ import java.time.LocalDate
 interface NexusRepository {
     val preferencesFlow: Flow<AppPreferences>
     val rulesFlow: Flow<AttendanceRules>
+    val salaryRulesFlow: Flow<SalaryRules>
     val profileFlow: Flow<UserProfile>
     val allAttendanceFlow: Flow<List<AttendanceRecord>>
     val allLeavesFlow: Flow<List<LeaveRequest>>
+    val allTransactionsFlow: Flow<List<SalaryTransaction>>
 
     fun observeTodayAttendance(today: LocalDate = LocalDate.now()): Flow<AttendanceRecord?>
 
@@ -51,8 +56,19 @@ interface NexusRepository {
         checkOutMillis: Long?,
         overrideStatus: AttendanceStatus? = null,
         notes: String? = null,
+        siteName: String? = null,
+        customDailyPay: Double? = null,
         editedAtMillis: Long = System.currentTimeMillis()
     ): Result<AttendanceRecord>
+
+    suspend fun addSalaryTransaction(
+        type: TransactionType,
+        amount: Double,
+        note: String,
+        date: LocalDate = LocalDate.now()
+    ): Result<SalaryTransaction>
+
+    suspend fun deleteSalaryTransaction(id: Long): Result<Unit>
 
     suspend fun applyLeave(
         type: LeaveType,
@@ -65,6 +81,7 @@ interface NexusRepository {
 
     suspend fun updateProfile(profile: UserProfile): Result<Unit>
     suspend fun updateAttendanceRules(rules: AttendanceRules): Result<Unit>
+    suspend fun updateSalaryRules(rules: SalaryRules): Result<Unit>
 
     suspend fun setThemeMode(mode: ThemeMode)
     suspend fun setNotificationsEnabled(enabled: Boolean)

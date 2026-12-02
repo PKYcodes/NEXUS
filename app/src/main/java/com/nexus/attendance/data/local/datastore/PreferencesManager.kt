@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -11,6 +12,9 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.nexus.attendance.domain.model.AppPreferences
 import com.nexus.attendance.domain.model.AttendanceRules
+import com.nexus.attendance.domain.model.EmailAlertSettings
+import com.nexus.attendance.domain.model.SalaryBasis
+import com.nexus.attendance.domain.model.SalaryRules
 import com.nexus.attendance.domain.model.ThemeMode
 import com.nexus.attendance.domain.model.UserProfile
 import kotlinx.coroutines.flow.Flow
@@ -41,6 +45,7 @@ class PreferencesManager(private val context: Context) {
         val PROFILE_DESIGNATION = stringPreferencesKey("profile_designation")
         val PROFILE_PHONE = stringPreferencesKey("profile_phone")
         val PROFILE_LOCATION = stringPreferencesKey("profile_location")
+        val PROFILE_PHOTO_URL = stringPreferencesKey("profile_photo_url")
 
         // Configurable Attendance Rules
         val RULE_START_HOUR = intPreferencesKey("rule_start_hour")
@@ -54,6 +59,23 @@ class PreferencesManager(private val context: Context) {
         val RULE_BREAK_MINS = intPreferencesKey("rule_break_mins")
         val RULE_WEEKLY_OFFS = stringSetPreferencesKey("rule_weekly_offs")
         val RULE_REQUIRE_GPS = booleanPreferencesKey("rule_require_gps")
+
+        // Configurable Salary Rules
+        val SALARY_MONTHLY = doublePreferencesKey("salary_monthly")
+        val SALARY_BASIS = stringPreferencesKey("salary_basis")
+        val SALARY_DUTY_HOURS = intPreferencesKey("salary_duty_hours")
+        val SALARY_PAID_WEEKLY_OFF = booleanPreferencesKey("salary_paid_weekly_off")
+        val SALARY_PAID_HOLIDAYS = booleanPreferencesKey("salary_paid_holidays")
+        val SALARY_OVERTIME_ENABLED = booleanPreferencesKey("salary_overtime_enabled")
+        val SALARY_OVERTIME_MULT = doublePreferencesKey("salary_overtime_mult")
+        val SALARY_CURRENCY = stringPreferencesKey("salary_currency")
+
+        // Brevo Auto Email Alerts
+        val EMAIL_ALERT_ENABLED = booleanPreferencesKey("email_alert_enabled")
+        val EMAIL_BREVO_API_KEY = stringPreferencesKey("email_brevo_api_key")
+        val EMAIL_SENDER = stringPreferencesKey("email_sender")
+        val EMAIL_BOSS = stringPreferencesKey("email_boss")
+        val EMAIL_COPY_SELF = booleanPreferencesKey("email_copy_self")
     }
 
     val preferencesFlow: Flow<AppPreferences> = context.nexusDataStore.data.map { prefs ->
@@ -92,6 +114,31 @@ class PreferencesManager(private val context: Context) {
         )
     }
 
+    val salaryRulesFlow: Flow<SalaryRules> = context.nexusDataStore.data.map { prefs ->
+        SalaryRules(
+            monthlySalary = prefs[Keys.SALARY_MONTHLY] ?: 20_000.0,
+            basis = runCatching {
+                SalaryBasis.valueOf(prefs[Keys.SALARY_BASIS] ?: SalaryBasis.MONTH_DAYS_30.name)
+            }.getOrDefault(SalaryBasis.MONTH_DAYS_30),
+            standardDutyHoursPerDay = prefs[Keys.SALARY_DUTY_HOURS] ?: 8,
+            paidWeeklyOffEnabled = prefs[Keys.SALARY_PAID_WEEKLY_OFF] ?: true,
+            paidHolidaysEnabled = prefs[Keys.SALARY_PAID_HOLIDAYS] ?: true,
+            overtimeEnabled = prefs[Keys.SALARY_OVERTIME_ENABLED] ?: true,
+            overtimeMultiplier = prefs[Keys.SALARY_OVERTIME_MULT] ?: 1.0,
+            currencySymbol = prefs[Keys.SALARY_CURRENCY] ?: "₹"
+        )
+    }
+
+    val emailAlertSettingsFlow: Flow<EmailAlertSettings> = context.nexusDataStore.data.map { prefs ->
+        EmailAlertSettings(
+            enabled = prefs[Keys.EMAIL_ALERT_ENABLED] ?: false,
+            brevoApiKey = prefs[Keys.EMAIL_BREVO_API_KEY] ?: "",
+            senderEmail = prefs[Keys.EMAIL_SENDER] ?: "",
+            bossEmail = prefs[Keys.EMAIL_BOSS] ?: "",
+            sendCopyToSelf = prefs[Keys.EMAIL_COPY_SELF] ?: true
+        )
+    }
+
     val profileFlow: Flow<UserProfile> = context.nexusDataStore.data.map { prefs ->
         UserProfile(
             employeeId = prefs[Keys.PROFILE_EMP_ID] ?: "",
@@ -101,6 +148,7 @@ class PreferencesManager(private val context: Context) {
             designation = prefs[Keys.PROFILE_DESIGNATION] ?: "",
             phone = prefs[Keys.PROFILE_PHONE] ?: "",
             officeLocation = prefs[Keys.PROFILE_LOCATION] ?: "",
+            photoUrl = prefs[Keys.PROFILE_PHOTO_URL] ?: "",
             isDemo = prefs[Keys.DEMO_MODE_ENABLED] ?: false
         )
     }
@@ -111,6 +159,7 @@ class PreferencesManager(private val context: Context) {
         email: String,
         phone: String,
         employeeId: String,
+        photoUrl: String = "",
         rememberMe: Boolean
     ): UserProfile {
         context.nexusDataStore.edit { prefs ->
@@ -121,6 +170,7 @@ class PreferencesManager(private val context: Context) {
             if (employeeId.isNotBlank()) prefs[Keys.PROFILE_EMP_ID] = employeeId
             if (email.isNotBlank()) prefs[Keys.PROFILE_EMAIL] = email
             if (phone.isNotBlank()) prefs[Keys.PROFILE_PHONE] = phone
+            if (photoUrl.isNotBlank()) prefs[Keys.PROFILE_PHOTO_URL] = photoUrl
             if (prefs[Keys.PROFILE_DEPARTMENT].isNullOrBlank()) {
                 prefs[Keys.PROFILE_DEPARTMENT] = "Operations"
             }
@@ -146,6 +196,9 @@ class PreferencesManager(private val context: Context) {
             prefs[Keys.PROFILE_DESIGNATION] = profile.designation.trim()
             prefs[Keys.PROFILE_PHONE] = profile.phone.trim()
             prefs[Keys.PROFILE_LOCATION] = profile.officeLocation.trim()
+            if (profile.photoUrl.isNotBlank()) {
+                prefs[Keys.PROFILE_PHOTO_URL] = profile.photoUrl.trim()
+            }
         }
     }
 
@@ -162,6 +215,29 @@ class PreferencesManager(private val context: Context) {
             prefs[Keys.RULE_BREAK_MINS] = rules.breakDurationMinutes
             prefs[Keys.RULE_WEEKLY_OFFS] = rules.weeklyOffDays.map { it.name }.toSet()
             prefs[Keys.RULE_REQUIRE_GPS] = rules.requireGpsVerification
+        }
+    }
+
+    suspend fun saveSalaryRules(rules: SalaryRules) {
+        context.nexusDataStore.edit { prefs ->
+            prefs[Keys.SALARY_MONTHLY] = rules.monthlySalary.coerceAtLeast(0.0)
+            prefs[Keys.SALARY_BASIS] = rules.basis.name
+            prefs[Keys.SALARY_DUTY_HOURS] = rules.standardDutyHoursPerDay.coerceIn(1, 24)
+            prefs[Keys.SALARY_PAID_WEEKLY_OFF] = rules.paidWeeklyOffEnabled
+            prefs[Keys.SALARY_PAID_HOLIDAYS] = rules.paidHolidaysEnabled
+            prefs[Keys.SALARY_OVERTIME_ENABLED] = rules.overtimeEnabled
+            prefs[Keys.SALARY_OVERTIME_MULT] = rules.overtimeMultiplier.coerceIn(0.5, 3.0)
+            prefs[Keys.SALARY_CURRENCY] = rules.currencySymbol.ifBlank { "₹" }
+        }
+    }
+
+    suspend fun saveEmailAlertSettings(settings: EmailAlertSettings) {
+        context.nexusDataStore.edit { prefs ->
+            prefs[Keys.EMAIL_ALERT_ENABLED] = settings.enabled
+            prefs[Keys.EMAIL_BREVO_API_KEY] = settings.brevoApiKey.trim()
+            prefs[Keys.EMAIL_SENDER] = settings.senderEmail.trim()
+            prefs[Keys.EMAIL_BOSS] = settings.bossEmail.trim()
+            prefs[Keys.EMAIL_COPY_SELF] = settings.sendCopyToSelf
         }
     }
 

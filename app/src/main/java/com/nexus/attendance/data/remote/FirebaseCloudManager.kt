@@ -23,6 +23,10 @@ import com.nexus.attendance.domain.model.AttendanceStatus
 import com.nexus.attendance.domain.model.LeaveRequest
 import com.nexus.attendance.domain.model.LeaveStatus
 import com.nexus.attendance.domain.model.LeaveType
+import com.nexus.attendance.domain.model.SalaryBasis
+import com.nexus.attendance.domain.model.SalaryRules
+import com.nexus.attendance.domain.model.SalaryTransaction
+import com.nexus.attendance.domain.model.TransactionType
 import com.nexus.attendance.domain.model.UserProfile
 import kotlinx.coroutines.tasks.await
 import java.time.DayOfWeek
@@ -33,7 +37,9 @@ data class CloudUserSnapshot(
     val attendance: List<AttendanceRecord>,
     val leaves: List<LeaveRequest>,
     val profile: UserProfile?,
-    val rules: AttendanceRules?
+    val rules: AttendanceRules?,
+    val salaryRules: SalaryRules? = null,
+    val transactions: List<SalaryTransaction> = emptyList()
 )
 
 class FirebaseCloudManager(private val context: Context) {
@@ -147,7 +153,18 @@ class FirebaseCloudManager(private val context: Context) {
             }
 
             override fun onVerificationFailed(e: FirebaseException) {
-                onError(e.localizedMessage ?: "OTP verification failed. Ensure Phone Auth & SHA-1 are enabled in Firebase Console.")
+                val raw = e.localizedMessage.orEmpty()
+                val isRegionOrDisabled = raw.contains("region", ignoreCase = true) ||
+                    raw.contains("not allowed", ignoreCase = true) ||
+                    raw.contains("disabled", ignoreCase = true) ||
+                    raw.contains("billing", ignoreCase = true) ||
+                    raw.contains("SMS unable", ignoreCase = true)
+                val friendlyMessage = if (isRegionOrDisabled) {
+                    "Phone OTP login is temporarily unavailable right now. Please continue with Google or Gmail Sign In instead."
+                } else {
+                    "Unable to send OTP right now. Please try again or continue with Google Sign In."
+                }
+                onError(friendlyMessage)
             }
 
             override fun onCodeSent(
@@ -200,7 +217,9 @@ class FirebaseCloudManager(private val context: Context) {
                 "notes" to record.notes,
                 "isEdited" to record.isEdited,
                 "editedAtMillis" to record.editedAtMillis,
-                "editReason" to record.editReason
+                "editReason" to record.editReason,
+                "siteName" to record.siteName,
+                "customDailyPay" to record.customDailyPay
             )
             db.collection("users").document(uid)
                 .collection("attendance").document(record.date.toString())
@@ -241,7 +260,8 @@ class FirebaseCloudManager(private val context: Context) {
                 "department" to profile.department,
                 "designation" to profile.designation,
                 "phone" to profile.phone,
-                "officeLocation" to profile.officeLocation
+                "officeLocation" to profile.officeLocation,
+                "photoUrl" to profile.photoUrl
             )
             db.collection("users").document(uid)
                 .collection("meta").document("profile")
@@ -274,6 +294,48 @@ class FirebaseCloudManager(private val context: Context) {
         }
     }
 
+
+    suspend fun pushSalaryRules(salaryRules: SalaryRules) {
+        val uid = currentUid ?: return
+        val db = firestore ?: return
+        runCatching {
+            val data = hashMapOf(
+                "monthlySalary" to salaryRules.monthlySalary,
+                "basis" to salaryRules.basis.name,
+                "standardDutyHoursPerDay" to salaryRules.standardDutyHoursPerDay,
+                "paidWeeklyOffEnabled" to salaryRules.paidWeeklyOffEnabled,
+                "paidHolidaysEnabled" to salaryRules.paidHolidaysEnabled,
+                "overtimeEnabled" to salaryRules.overtimeEnabled,
+                "overtimeMultiplier" to salaryRules.overtimeMultiplier,
+                "currencySymbol" to salaryRules.currencySymbol
+            )
+            db.collection("users").document(uid)
+                .collection("meta").document("salary_rules")
+                .set(data, SetOptions.merge())
+                .await()
+        }
+    }
+
+
+    suspend fun pushSalaryTransaction(txn: SalaryTransaction) {
+        val uid = currentUid ?: return
+        val db = firestore ?: return
+        runCatching {
+            val docId = "${txn.createdAtMillis}_${txn.date}"
+            val data = hashMapOf(
+                "dateIso" to txn.date.toString(),
+                "type" to txn.type.name,
+                "amount" to txn.amount,
+                "note" to txn.note,
+                "createdAtMillis" to txn.createdAtMillis
+            )
+            db.collection("users").document(uid)
+                .collection("transactions").document(docId)
+                .set(data, SetOptions.merge())
+                .await()
+        }
+    }
+
     suspend fun pullAllUserData(): Result<CloudUserSnapshot> = runCatching {
         val uid = currentUid ?: throw IllegalStateException("Not signed in to Firebase.")
         val db = firestore ?: throw IllegalStateException("Firestore unavailable.")
@@ -296,7 +358,9 @@ class FirebaseCloudManager(private val context: Context) {
                 isDemo = false,
                 isEdited = doc.getBoolean("isEdited") ?: false,
                 editedAtMillis = doc.getLong("editedAtMillis"),
-                editReason = doc.getString("editReason")
+                editReason = doc.getString("editReason"),
+                siteName = doc.getString("siteName"),
+                customDailyPay = doc.getDouble("customDailyPay")
             )
         }
 
@@ -328,7 +392,8 @@ class FirebaseCloudManager(private val context: Context) {
                 department = profileDoc.getString("department") ?: "",
                 designation = profileDoc.getString("designation") ?: "",
                 phone = profileDoc.getString("phone") ?: "",
-                officeLocation = profileDoc.getString("officeLocation") ?: ""
+                officeLocation = profileDoc.getString("officeLocation") ?: "",
+                photoUrl = profileDoc.getString("photoUrl") ?: ""
             )
         } else null
 
@@ -354,11 +419,43 @@ class FirebaseCloudManager(private val context: Context) {
             )
         } else null
 
+        val salaryDoc = userDoc.collection("meta").document("salary_rules").get().await()
+        val salaryRules = if (salaryDoc.exists()) {
+            SalaryRules(
+                monthlySalary = salaryDoc.getDouble("monthlySalary") ?: 20_000.0,
+                basis = runCatching {
+                    SalaryBasis.valueOf(salaryDoc.getString("basis") ?: SalaryBasis.MONTH_DAYS_30.name)
+                }.getOrDefault(SalaryBasis.MONTH_DAYS_30),
+                standardDutyHoursPerDay = (salaryDoc.getLong("standardDutyHoursPerDay") ?: 8L).toInt(),
+                paidWeeklyOffEnabled = salaryDoc.getBoolean("paidWeeklyOffEnabled") ?: true,
+                paidHolidaysEnabled = salaryDoc.getBoolean("paidHolidaysEnabled") ?: true,
+                overtimeEnabled = salaryDoc.getBoolean("overtimeEnabled") ?: true,
+                overtimeMultiplier = salaryDoc.getDouble("overtimeMultiplier") ?: 1.0,
+                currencySymbol = salaryDoc.getString("currencySymbol") ?: "₹"
+            )
+        } else null
+
+        val txnSnap = userDoc.collection("transactions").get().await()
+        val transactions = txnSnap.documents.mapNotNull { doc ->
+            val date = runCatching { LocalDate.parse(doc.getString("dateIso") ?: "") }.getOrNull()
+                ?: return@mapNotNull null
+            SalaryTransaction(
+                date = date,
+                type = runCatching { TransactionType.valueOf(doc.getString("type") ?: TransactionType.ADVANCE.name) }
+                    .getOrDefault(TransactionType.ADVANCE),
+                amount = doc.getDouble("amount") ?: 0.0,
+                note = doc.getString("note") ?: "",
+                createdAtMillis = doc.getLong("createdAtMillis") ?: System.currentTimeMillis()
+            )
+        }
+
         CloudUserSnapshot(
             attendance = attendance,
             leaves = leaves,
             profile = profile,
-            rules = rules
+            rules = rules,
+            salaryRules = salaryRules,
+            transactions = transactions
         )
     }
 }

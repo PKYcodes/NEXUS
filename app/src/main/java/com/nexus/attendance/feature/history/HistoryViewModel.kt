@@ -86,7 +86,9 @@ class HistoryViewModel(
         checkInMillis: Long?,
         checkOutMillis: Long?,
         overrideStatus: AttendanceStatus?,
-        notes: String?
+        notes: String?,
+        siteName: String? = null,
+        customDailyPay: Double? = null
     ) {
         viewModelScope.launch {
             repository.editAttendanceRecord(
@@ -94,7 +96,9 @@ class HistoryViewModel(
                 checkInMillis = checkInMillis,
                 checkOutMillis = checkOutMillis,
                 overrideStatus = overrideStatus,
-                notes = notes
+                notes = notes,
+                siteName = siteName,
+                customDailyPay = customDailyPay
             )
         }
     }

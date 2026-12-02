@@ -292,13 +292,15 @@ fun CalendarScreen(
             existingRecord = activeCell.record,
             rules = state.rules,
             onDismiss = { showEditDialog = false },
-            onSave = { inMillis, outMillis, overrideStatus, notes ->
+            onSave = { inMillis, outMillis, overrideStatus, notes, siteName, customPay ->
                 viewModel.editDateRecord(
                     date = activeCell.date,
                     checkInMillis = inMillis,
                     checkOutMillis = outMillis,
                     overrideStatus = overrideStatus,
-                    notes = notes
+                    notes = notes,
+                    siteName = siteName,
+                    customDailyPay = customPay
                 )
                 showEditDialog = false
             }

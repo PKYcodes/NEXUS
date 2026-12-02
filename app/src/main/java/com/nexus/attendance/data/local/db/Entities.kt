@@ -8,6 +8,8 @@ import com.nexus.attendance.domain.model.AttendanceStatus
 import com.nexus.attendance.domain.model.LeaveRequest
 import com.nexus.attendance.domain.model.LeaveStatus
 import com.nexus.attendance.domain.model.LeaveType
+import com.nexus.attendance.domain.model.SalaryTransaction
+import com.nexus.attendance.domain.model.TransactionType
 import java.time.LocalDate
 
 @Entity(
@@ -41,7 +43,9 @@ data class AttendanceEntity(
     val isDemo: Boolean = false,
     val isEdited: Boolean = false,
     val editedAtMillis: Long? = null,
-    val editReason: String? = null
+    val editReason: String? = null,
+    val siteName: String? = null,
+    val customDailyPay: Double? = null
 ) {
     fun toDomain(): AttendanceRecord = AttendanceRecord(
         id = id,
@@ -55,7 +59,9 @@ data class AttendanceEntity(
         isDemo = isDemo,
         isEdited = isEdited,
         editedAtMillis = editedAtMillis,
-        editReason = editReason
+        editReason = editReason,
+        siteName = siteName,
+        customDailyPay = customDailyPay
     )
 
     companion object {
@@ -71,7 +77,9 @@ data class AttendanceEntity(
             isDemo = record.isDemo,
             isEdited = record.isEdited,
             editedAtMillis = record.editedAtMillis,
-            editReason = record.editReason
+            editReason = record.editReason,
+            siteName = record.siteName,
+            customDailyPay = record.customDailyPay
         )
     }
 }
@@ -108,6 +116,36 @@ data class LeaveEntity(
             status = leave.status.name,
             appliedAtMillis = leave.appliedAtMillis,
             isDemo = leave.isDemo
+        )
+    }
+}
+
+@Entity(tableName = "salary_transactions")
+data class SalaryTransactionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val dateIso: String,
+    val type: String,
+    val amount: Double,
+    val note: String,
+    val createdAtMillis: Long = System.currentTimeMillis()
+) {
+    fun toDomain(): SalaryTransaction = SalaryTransaction(
+        id = id,
+        date = LocalDate.parse(dateIso),
+        type = runCatching { TransactionType.valueOf(type) }.getOrDefault(TransactionType.ADVANCE),
+        amount = amount,
+        note = note,
+        createdAtMillis = createdAtMillis
+    )
+
+    companion object {
+        fun fromDomain(txn: SalaryTransaction): SalaryTransactionEntity = SalaryTransactionEntity(
+            id = txn.id,
+            dateIso = txn.date.toString(),
+            type = txn.type.name,
+            amount = txn.amount,
+            note = txn.note,
+            createdAtMillis = txn.createdAtMillis
         )
     }
 }
