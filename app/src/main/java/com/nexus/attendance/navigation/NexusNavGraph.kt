@@ -1,6 +1,7 @@
 package com.nexus.attendance.navigation
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -26,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +76,7 @@ import com.nexus.attendance.feature.settings.SettingsViewModel
 import com.nexus.attendance.ui.components.AuroraBackground
 import com.nexus.attendance.ui.components.BottomBarMicroFooter
 import com.nexus.attendance.ui.theme.NexusTheme
+import kotlinx.coroutines.launch
 
 @Composable
 fun NexusAppRoot(
@@ -88,6 +91,7 @@ fun NexusAppRoot(
 
     val isPrimaryRoute = currentRoute in PrimaryBottomNavItems.map { it.route }
     var isBottomBarVisible by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(currentRoute) {
         isBottomBarVisible = true
@@ -111,6 +115,10 @@ fun NexusAppRoot(
             NavHost(
                 navController = navController,
                 startDestination = Routes.SPLASH,
+                enterTransition = { fadeIn(animationSpec = tween(140)) },
+                exitTransition = { fadeOut(animationSpec = tween(110)) },
+                popEnterTransition = { fadeIn(animationSpec = tween(140)) },
+                popExitTransition = { fadeOut(animationSpec = tween(110)) },
                 modifier = Modifier.fillMaxSize()
             ) {
                 composable(Routes.SPLASH) {
@@ -255,7 +263,16 @@ fun NexusAppRoot(
                 ) {
                     FloatingGlassBottomBar(
                         currentRoute = currentRoute,
-                        onSelect = { route -> navigateTab(navController, route) }
+                        onSelect = { route ->
+                            if (currentRoute == route) {
+                                // Already on this tab: silently refresh cloud/data without blinking the screen
+                                if (container.repository.isFirebaseSignedIn()) {
+                                    scope.launch { container.repository.syncBidirectional() }
+                                }
+                            } else {
+                                navigateTab(navController, route)
+                            }
+                        }
                     )
                 }
                 if (isPrimaryRoute) {

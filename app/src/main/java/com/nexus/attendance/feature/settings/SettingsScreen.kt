@@ -207,12 +207,11 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = glass.textSecondary
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            GlassTextField(
-                value = state.updateRepo,
-                onValueChange = viewModel::onUpdateRepoChange,
-                label = "GitHub Release Repo (owner/repo)",
-                placeholder = "PKYCODES/NEXUS"
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Official Channel: ${state.updateRepo} (Verified by RV Group LTD)",
+                style = MaterialTheme.typography.labelSmall,
+                color = glass.accentCyan
             )
 
             val update = state.availableUpdate

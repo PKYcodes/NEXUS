@@ -144,6 +144,21 @@ class ReportsViewModel(
         }
     }
 
+    fun shareWhatsAppSalarySlip() {
+        val report = uiState.value.monthlyReport ?: return
+        val salary = uiState.value.salaryBreakdown
+        viewModelScope.launch {
+            val profile: UserProfile = repository.profileFlow.first()
+            reportExporter.shareWhatsAppSalarySlip(report, profile, salary)
+                .onSuccess {
+                    statusFlow.value = "Salary slip ready to share!" to null
+                }
+                .onFailure { err ->
+                    statusFlow.value = null to (err.message ?: "Unable to share salary slip.")
+                }
+        }
+    }
+
     fun exportCsv() {
         val report = uiState.value.monthlyReport ?: return
         val salary = uiState.value.salaryBreakdown

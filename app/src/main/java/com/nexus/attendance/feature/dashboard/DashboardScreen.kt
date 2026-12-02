@@ -588,6 +588,8 @@ fun DashboardScreen(
             date = target.date,
             existingRecord = target,
             rules = state.rules,
+            recentSites = state.recentRecords.mapNotNull { it.siteName?.takeIf(String::isNotBlank) }.distinct(),
+            recentNotes = state.recentRecords.mapNotNull { it.notes?.takeIf(String::isNotBlank) }.distinct(),
             onDismiss = { editingRecord = null },
             onSave = { inMillis, outMillis, overrideStatus, notes, siteName, customPay ->
                 viewModel.editRecord(

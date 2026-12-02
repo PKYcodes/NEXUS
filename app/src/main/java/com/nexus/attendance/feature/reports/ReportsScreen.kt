@@ -23,13 +23,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +52,8 @@ import com.nexus.attendance.core.util.DateTimeUtils
 import com.nexus.attendance.domain.logic.SalaryCalculator
 import com.nexus.attendance.ui.components.GlassPrimaryButton
 import com.nexus.attendance.ui.components.GlassSecondaryButton
+import com.nexus.attendance.domain.model.TransactionType
+import com.nexus.attendance.ui.components.AdvanceExpenseDialog
 import com.nexus.attendance.ui.components.LiquidGlassCard
 import com.nexus.attendance.ui.theme.NexusTheme
 
@@ -57,6 +65,7 @@ fun ReportsScreen(
     val glass = NexusTheme.glass
     val monthly = state.monthlyReport
     val yearly = state.yearlyReport
+    var showAddTxnDialog by remember { mutableStateOf(false) }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -218,6 +227,76 @@ fun ReportsScreen(
                     ReportStatRow("Expenses / Kharcha (+)", SalaryCalculator.formatCurrency(sal.totalExpenses, sal.currencySymbol), glass.statusSuccess)
                     Spacer(modifier = Modifier.height(8.dp))
                     ReportStatRow("Net In-Hand Salary", SalaryCalculator.formatCurrency(sal.netInHandSalary, sal.currencySymbol), glass.accentCyan)
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        GlassPrimaryButton(
+                            text = "WhatsApp Slip",
+                            onClick = viewModel::shareWhatsAppSalarySlip,
+                            icon = Icons.Rounded.Share,
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassSecondaryButton(
+                            text = "Add Adv/Exp",
+                            onClick = { showAddTxnDialog = true },
+                            icon = Icons.Rounded.Add,
+                            tint = glass.statusAmber,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Advance & Kharcha Ledger for Selected Month
+            if (state.monthTransactions.isNotEmpty()) {
+                LiquidGlassCard {
+                    Text(
+                        text = "Advances & Expenses (${state.monthTransactions.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = glass.textPrimary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    state.monthTransactions.forEach { txn ->
+                        val isAdv = txn.type == TransactionType.ADVANCE
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${txn.note} (${DateTimeUtils.formatShortDate(txn.date)})",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = glass.textPrimary
+                                )
+                                Text(
+                                    text = txn.type.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isAdv) glass.statusWarning else glass.statusSuccess
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = (if (isAdv) "-" else "+") + SalaryCalculator.formatCurrency(txn.amount),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isAdv) glass.statusWarning else glass.statusSuccess
+                                )
+                                IconButton(onClick = { viewModel.deleteTransaction(txn.id) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Delete,
+                                        contentDescription = "Delete Entry",
+                                        tint = glass.statusWarning,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -309,6 +388,16 @@ fun ReportsScreen(
                 }
             }
         }
+    }
+
+    if (showAddTxnDialog) {
+        AdvanceExpenseDialog(
+            onDismiss = { showAddTxnDialog = false },
+            onSave = { type, amount, note ->
+                viewModel.addTransaction(type, amount, note)
+                showAddTxnDialog = false
+            }
+        )
     }
 }
 

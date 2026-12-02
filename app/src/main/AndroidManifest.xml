@@ -64,6 +64,10 @@
                 android:resource="@xml/nexus_widget_info" />
         </receiver>
 
+        <receiver
+            android:name=".core.util.NotificationActionReceiver"
+            android:exported="false" />
+
     </application>
 
 </manifest>

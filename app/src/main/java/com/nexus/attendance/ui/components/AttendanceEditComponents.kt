@@ -224,6 +224,8 @@ fun EditAttendanceDialog(
     date: LocalDate,
     existingRecord: AttendanceRecord?,
     rules: AttendanceRules = AttendanceRules(),
+    recentSites: List<String> = emptyList(),
+    recentNotes: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (
         checkInMillis: Long?,
@@ -410,6 +412,20 @@ fun EditAttendanceDialog(
                     )
                 }
 
+                val siteSuggestions = (recentSites + listOf("Main Office", "Field Site")).distinct().take(5)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    siteSuggestions.forEach { suggestion ->
+                        FilterChip(
+                            selected = siteNameText.equals(suggestion, ignoreCase = true),
+                            onClick = { siteNameText = suggestion },
+                            label = { Text(suggestion) }
+                        )
+                    }
+                }
+
                 GlassTextField(
                     value = noteText,
                     onValueChange = { noteText = it },
@@ -418,6 +434,20 @@ fun EditAttendanceDialog(
                     singleLine = false,
                     maxLines = 3
                 )
+
+                val noteSuggestions = (recentNotes + listOf("Early leave", "Overtime", "Holiday", "Sunday")).distinct().take(5)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    noteSuggestions.forEach { quickNote ->
+                        FilterChip(
+                            selected = noteText.equals(quickNote, ignoreCase = true),
+                            onClick = { noteText = quickNote },
+                            label = { Text(quickNote) }
+                        )
+                    }
+                }
 
                 if (validationError != null) {
                     Text(

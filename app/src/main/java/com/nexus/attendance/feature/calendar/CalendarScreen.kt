@@ -291,6 +291,8 @@ fun CalendarScreen(
             date = activeCell.date,
             existingRecord = activeCell.record,
             rules = state.rules,
+            recentSites = state.cells.mapNotNull { it.record?.siteName?.takeIf(String::isNotBlank) }.distinct(),
+            recentNotes = state.cells.mapNotNull { it.record?.notes?.takeIf(String::isNotBlank) }.distinct(),
             onDismiss = { showEditDialog = false },
             onSave = { inMillis, outMillis, overrideStatus, notes, siteName, customPay ->
                 viewModel.editDateRecord(

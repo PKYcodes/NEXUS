@@ -69,6 +69,18 @@ class NotificationHelper(private val context: Context) {
         )
     }
 
+    private fun quickCheckOutPendingIntent(): PendingIntent {
+        val intent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_QUICK_CHECKOUT
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            201,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     /**
      * Persistent ongoing notification shown from Check-In until Check-Out.
      * Survives "Clear All" so the user always sees their active duty status.
@@ -85,6 +97,7 @@ class NotificationHelper(private val context: Context) {
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openAppPendingIntent(103))
+            .addAction(R.drawable.ic_nexus_logo, "Check Out Now", quickCheckOutPendingIntent())
             .build()
 
         runCatching {
@@ -109,6 +122,7 @@ class NotificationHelper(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(openAppPendingIntent(104))
+            .addAction(R.drawable.ic_nexus_logo, "Check Out Now", quickCheckOutPendingIntent())
             .build()
 
         runCatching {
