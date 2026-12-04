@@ -4,6 +4,7 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Logout
@@ -88,6 +91,21 @@ fun SettingsScreen(
     val normalizedQuery = searchQuery.trim().lowercase()
     fun matches(vararg keywords: String): Boolean =
         normalizedQuery.isEmpty() || keywords.any { it.contains(normalizedQuery, ignoreCase = true) }
+
+    val context = LocalContext.current
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.onSuccess { text ->
+                if (!text.isNullOrBlank()) {
+                    viewModel.restoreOfflineBackup(text)
+                }
+            }
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -478,14 +496,54 @@ fun SettingsScreen(
 
         }
 
+
+        // Offline JSON Backup & Restore Vault
+        if (matches("backup", "restore", "json", "export", "import", "vault", "offline", "data", "save")) {
+        LiquidGlassCard {
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Offline Backup Vault", style = MaterialTheme.typography.titleMedium, color = glass.textPrimary)
+                StatusPill(label = "JSON", color = glass.accentCyan)
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Export all attendance logs, advances, kharcha, leaves & rules into one portable .json file, or restore anytime without internet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = glass.textSecondary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                GlassPrimaryButton(
+                    text = "Export JSON",
+                    onClick = viewModel::exportOfflineBackup,
+                    icon = Icons.Rounded.Backup,
+                    modifier = Modifier.weight(1f)
+                )
+                GlassSecondaryButton(
+                    text = "Restore",
+                    onClick = { restoreBackupLauncher.launch(arrayOf("application/json", "*/*")) },
+                    icon = Icons.Rounded.Restore,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        }
+
         // Security & Demo Mode
         if (matches("security", "lock", "biometric", "demo", "sample", "data")) {
         LiquidGlassCard {
             Text("Security & Data", style = MaterialTheme.typography.titleMedium, color = glass.textPrimary)
             Spacer(modifier = Modifier.height(10.dp))
             SettingsSwitchRow(
-                title = "App Lock Preference",
-                subtitle = "Require sign-in verification on launch",
+                title = "Biometric / PIN App Lock",
+                subtitle = "Lock NEXUS with Fingerprint, Face ID, or Device PIN on launch & after 30s in background",
                 checked = state.preferences.biometricLockEnabled,
                 onCheckedChange = viewModel::setBiometricLockEnabled
             )

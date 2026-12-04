@@ -234,7 +234,8 @@ fun NexusAppRoot(
                             repository = container.repository,
                             locationHelper = container.locationHelper,
                             notificationHelper = container.notificationHelper,
-                            appUpdateManager = container.appUpdateManager
+                            appUpdateManager = container.appUpdateManager,
+                            backupManager = container.backupManager
                         )
                     )
                     SettingsScreen(

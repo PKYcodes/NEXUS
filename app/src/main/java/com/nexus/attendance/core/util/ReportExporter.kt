@@ -2,8 +2,14 @@ package com.nexus.attendance.core.util
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
@@ -214,6 +220,249 @@ class ReportExporter(private val context: Context) {
     }
 
 
+    fun generateSalarySlipImage(
+        report: MonthlyReport,
+        profile: UserProfile,
+        salary: SalaryBreakdown?
+    ): Result<File> = runCatching {
+        val width = 1080
+        val height = 1480
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        // 1. Deep Aurora Dark Background
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                intArrayOf(
+                    Color.parseColor("#080D24"),
+                    Color.parseColor("#0F173B"),
+                    Color.parseColor("#141236")
+                ),
+                floatArrayOf(0f, 0.52f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+
+        // 2. Soft Aurora Glow Orbs (matching Nova / NEXUS Liquid Glass aesthetic)
+        fun drawOrb(cx: Float, cy: Float, radius: Float, centerColor: Int) {
+            val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    cx, cy, radius,
+                    intArrayOf(centerColor, Color.TRANSPARENT),
+                    floatArrayOf(0f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawCircle(cx, cy, radius, orbPaint)
+        }
+        drawOrb(width * 0.16f, height * 0.14f, 440f, Color.argb(72, 145, 232, 255))
+        drawOrb(width * 0.86f, height * 0.22f, 460f, Color.argb(82, 155, 140, 255))
+        drawOrb(width * 0.82f, height * 0.84f, 480f, Color.argb(70, 97, 221, 180))
+        drawOrb(width * 0.20f, height * 0.80f, 400f, Color.argb(55, 255, 140, 168))
+
+        // 3. Outer Frosted Liquid Glass Card
+        val cardRect = RectF(70f, 84f, width - 70f, height - 84f)
+        val cardFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                cardRect.left, cardRect.top, cardRect.right, cardRect.bottom,
+                intArrayOf(
+                    Color.argb(46, 255, 255, 255),
+                    Color.argb(38, 24, 38, 83),
+                    Color.argb(115, 8, 13, 36)
+                ),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRoundRect(cardRect, 48f, 48f, cardFill)
+
+        val cardBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f
+            shader = LinearGradient(
+                cardRect.left, cardRect.top, cardRect.right, cardRect.bottom,
+                intArrayOf(
+                    Color.argb(135, 145, 232, 255),
+                    Color.argb(65, 255, 255, 255),
+                    Color.argb(115, 155, 140, 255)
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRoundRect(cardRect, 48f, 48f, cardBorder)
+
+        // Typography Paints
+        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#91E8FF")
+            textSize = 36f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            letterSpacing = 0.14f
+        }
+        val subHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#B5C2E3")
+            textSize = 30f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            textAlign = Paint.Align.CENTER
+        }
+        val heroLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#9B8CFF")
+            textSize = 24f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            letterSpacing = 0.15f
+        }
+        val heroAmountPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#61DDB4")
+            textSize = 86f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            setShadowLayer(22f, 0f, 0f, Color.argb(145, 97, 221, 180))
+        }
+        val rowLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#B5C2E3")
+            textSize = 29f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            textAlign = Paint.Align.LEFT
+        }
+        val rowValPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 30f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+        }
+        val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(55, 255, 255, 255)
+            strokeWidth = 1.6f
+        }
+
+        val cx = width / 2f
+        val leftX = 128f
+        val rightX = width - 128f
+        val monthStr = DateTimeUtils.formatMonthYear(report.yearMonth)
+        val empName = profile.fullName.ifBlank { "NEXUS Employee" }
+        val empId = profile.employeeId.ifBlank { "N/A" }
+
+        // 4. Header & Hero Net Salary
+        var y = 186f
+        canvas.drawText("✦ NEXUS SALARY SLIP", cx, y, brandPaint)
+        y += 54f
+        canvas.drawText("$empName  •  $empId", cx, y, subHeaderPaint)
+        y += 42f
+        canvas.drawText(monthStr, cx, y, subHeaderPaint)
+
+        y += 88f
+        canvas.drawText(
+            if (salary != null) "NET IN-HAND SALARY" else "MONTHLY ATTENDANCE",
+            cx,
+            y,
+            heroLabelPaint
+        )
+        y += 96f
+        val heroText = if (salary != null) {
+            SalaryCalculator.formatCurrency(salary.netInHandSalary, salary.currencySymbol)
+        } else {
+            "${report.attendancePercentage}%"
+        }
+        canvas.drawText(heroText, cx, y, heroAmountPaint)
+
+        y += 48f
+        canvas.drawLine(leftX, y, rightX, y, dividerPaint)
+
+        // 5. Crisp Attendance & Salary Breakdown Rows
+        fun drawRow(label: String, value: String, valueColor: Int = Color.WHITE) {
+            y += 56f
+            rowValPaint.color = valueColor
+            canvas.drawText(label, leftX, y, rowLabelPaint)
+            canvas.drawText(value, rightX, y, rowValPaint)
+        }
+
+        drawRow(
+            "Attendance Score",
+            "${report.attendancePercentage}%  (${report.presentDays + report.lateDays}P / ${report.halfDays}H / ${report.absentDays}A)",
+            Color.parseColor("#91E8FF")
+        )
+        drawRow(
+            "Total Worked Hours",
+            DateTimeUtils.formatMinutesAsDuration(report.totalWorkedMinutes)
+        )
+
+        if (salary != null) {
+            val c = salary.currencySymbol
+            drawRow(
+                "Monthly Package",
+                "${SalaryCalculator.formatCurrency(salary.monthlySalary, c)} (${salary.divisorDays}d)"
+            )
+            drawRow(
+                "Paid Days",
+                "${salary.totalPaidDays} d  (Sun: ${salary.paidWeeklyOffDays}, Hol: ${salary.paidHolidayDays})",
+                Color.parseColor("#61DDB4")
+            )
+            drawRow(
+                "Base Earned",
+                SalaryCalculator.formatCurrency(salary.baseEarnedSalary, c)
+            )
+            drawRow(
+                "Overtime (${DateTimeUtils.formatMinutesAsDuration(salary.overtimeMinutes)})",
+                "+${SalaryCalculator.formatCurrency(salary.overtimePay, c)}",
+                Color.parseColor("#9B8CFF")
+            )
+            if (salary.totalAdvances > 0.0) {
+                drawRow(
+                    "Advance / Udhaar",
+                    "-${SalaryCalculator.formatCurrency(salary.totalAdvances, c)}",
+                    Color.parseColor("#FF8CA8")
+                )
+            }
+            if (salary.totalExpenses > 0.0) {
+                drawRow(
+                    "Expense / Kharcha",
+                    "+${SalaryCalculator.formatCurrency(salary.totalExpenses, c)}",
+                    Color.parseColor("#61DDB4")
+                )
+            }
+        }
+
+        // 6. Timestamp + Branded Footer (RV Group LTD | ❤️ BY PANKAJ)
+        val footerTop = cardRect.bottom - 182f
+        canvas.drawLine(leftX, footerTop, rightX, footerTop, dividerPaint)
+
+        val timestampPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#7D8CB8")
+            textSize = 24f
+            textAlign = Paint.Align.CENTER
+        }
+        val poweredPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#91E8FF")
+            textSize = 28f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            letterSpacing = 0.08f
+        }
+        val creditPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 26f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            letterSpacing = 0.10f
+        }
+
+        val nowStamp = DateTimeUtils.formatEpochDateTime(System.currentTimeMillis())
+        canvas.drawText(nowStamp, cx, footerTop + 48f, timestampPaint)
+        canvas.drawText("── powered by RV GROUP LTD ──", cx, footerTop + 98f, poweredPaint)
+        canvas.drawText("RV Group LTD  |  ♥ BY PANKAJ", cx, footerTop + 144f, creditPaint)
+
+        val outFile = File(reportsDir(), "NEXUS_Salary_Slip_${report.yearMonth}.png")
+        FileOutputStream(outFile).use { fos ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+        }
+        bitmap.recycle()
+        outFile
+    }
+
     fun shareWhatsAppSalarySlip(
         report: MonthlyReport,
         profile: UserProfile,
@@ -248,13 +497,22 @@ class ReportExporter(private val context: Context) {
                 appendLine("*NET IN-HAND: ${SalaryCalculator.formatCurrency(salary.netInHandSalary, c)}*")
             }
             appendLine()
-            append("_Generated by NEXUS • Powered by RV Group LTD_")
+            append("_Powered by RV Group LTD • Developed by Pankaj_")
         }
 
+        val imageFile = generateSalarySlipImage(report, profile, salary).getOrThrow()
+        val imageUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            imageFile
+        )
+
         val waIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
+            type = "image/png"
             setPackage("com.whatsapp")
+            putExtra(Intent.EXTRA_STREAM, imageUri)
             putExtra(Intent.EXTRA_TEXT, slipText)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val launchedWhatsApp = runCatching {
@@ -264,12 +522,14 @@ class ReportExporter(private val context: Context) {
 
         if (!launchedWhatsApp) {
             val fallback = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, imageUri)
                 putExtra(Intent.EXTRA_TEXT, slipText)
                 putExtra(Intent.EXTRA_SUBJECT, "NEXUS Salary Slip - $monthStr")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            val chooser = Intent.createChooser(fallback, "Share Salary Slip").apply {
+            val chooser = Intent.createChooser(fallback, "Share Salary Slip Image").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)

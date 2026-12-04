@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.CurrencyRupee
 import androidx.compose.material.icons.rounded.Percent
@@ -50,6 +52,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexus.attendance.core.util.DateTimeUtils
@@ -89,6 +93,7 @@ fun DashboardScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val glass = NexusTheme.glass
+    val haptic = LocalHapticFeedback.current
     val today = LocalDate.now()
     val greeting = DateTimeUtils.greetingForHour(LocalTime.now().hour)
 
@@ -246,7 +251,10 @@ fun DashboardScreen(
 
                 GlassPrimaryButton(
                     text = punchLabel,
-                    onClick = onNavigateToPunch,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onNavigateToPunch()
+                    },
                     icon = Icons.Rounded.Fingerprint,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -313,6 +321,77 @@ fun DashboardScreen(
                     icon = Icons.Rounded.AccessTime,
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+
+
+        // Streak & Month-End Earnings Pace Card
+        item {
+            LiquidGlassCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalFireDepartment,
+                            contentDescription = "Streak",
+                            tint = glass.statusAmber,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "${state.currentStreakDays}-Day Duty Streak",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = glass.textPrimary
+                            )
+                            Text(
+                                text = "${state.remainingWorkingDays} working days left this month",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = glass.textMuted
+                            )
+                        }
+                    }
+                    StatusPill(
+                        label = "Avg ${DateTimeUtils.formatMinutesAsDuration(report?.averageWorkedMinutes ?: 0L)}",
+                        color = glass.accentCyan
+                    )
+                }
+
+                state.salaryBreakdown?.let { sal ->
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(glass.accentViolet.copy(alpha = 0.14f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.TrendingUp,
+                                contentDescription = "Projected",
+                                tint = glass.statusSuccess,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Projected Month-End Net",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = glass.textSecondary
+                            )
+                        }
+                        Text(
+                            text = SalaryCalculator.formatCurrency(state.projectedMonthEndSalary, sal.currencySymbol),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = glass.statusSuccess
+                        )
+                    }
+                }
             }
         }
 
@@ -616,6 +695,7 @@ private fun QuickActionTile(
     modifier: Modifier = Modifier
 ) {
     val glass = NexusTheme.glass
+    val haptic = LocalHapticFeedback.current
     LiquidGlassCard(
         modifier = modifier,
         cornerRadius = 18.dp,
@@ -656,6 +736,7 @@ fun RecentAttendanceRow(
     onEditClick: (() -> Unit)? = null
 ) {
     val glass = NexusTheme.glass
+    val haptic = LocalHapticFeedback.current
     LiquidGlassCard(
         cornerRadius = 18.dp,
         contentPadding = PaddingValues(14.dp)
@@ -746,6 +827,7 @@ fun RecentAttendanceRow(
 @Composable
 fun statusColorFor(status: AttendanceStatus?): Color {
     val glass = NexusTheme.glass
+    val haptic = LocalHapticFeedback.current
     return when (status) {
         AttendanceStatus.PRESENT -> glass.statusSuccess
         AttendanceStatus.CHECKED_IN -> glass.accentCyan

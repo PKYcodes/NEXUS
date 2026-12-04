@@ -2,7 +2,11 @@ package com.nexus.attendance.data.repository
 
 import android.app.Activity
 import android.content.Context
+import com.nexus.attendance.core.util.BackupManager
+import com.nexus.attendance.core.util.BackupSnapshot
 import com.nexus.attendance.core.util.BrevoEmailService
+import java.io.File
+import java.time.ZoneId
 import com.nexus.attendance.core.util.DateTimeUtils
 import com.nexus.attendance.core.util.NotificationHelper
 import com.nexus.attendance.core.util.ShiftReminderScheduler
@@ -649,5 +653,140 @@ class NexusRepositoryImpl(
             attendanceDao.deleteDemoRecords()
             leaveDao.deleteDemoLeaves()
         }
+    }
+
+    suspend fun bulkFillAttendance(
+        startDate: LocalDate,
+        endDate: LocalDate,
+        status: AttendanceStatus,
+        siteName: String?,
+        notes: String?,
+        skipWeeklyOffs: Boolean,
+        skipExisting: Boolean
+    ): Result<Int> = runCatching {
+        val today = LocalDate.now()
+        val effectiveEnd = if (endDate.isAfter(today)) today else endDate
+        if (startDate.isAfter(effectiveEnd)) {
+            throw IllegalArgumentException("Start date cannot be after end date or in the future.")
+        }
+        val rules = rulesFlow.first()
+        val zone = ZoneId.systemDefault()
+        val cleanSite = siteName?.trim()?.ifBlank { null }
+        val cleanNotes = notes?.trim()?.ifBlank { null }
+        val nowMillis = System.currentTimeMillis()
+
+        var filledCount = 0
+        var cursor = startDate
+        while (!cursor.isAfter(effectiveEnd)) {
+            val isWeeklyOff = cursor.dayOfWeek in rules.weeklyOffDays
+            val existing = attendanceDao.getByDate(cursor.toString())
+            val shouldSkip = (skipWeeklyOffs && isWeeklyOff) || (skipExisting && existing != null && !existing.isDemo)
+            if (!shouldSkip) {
+                val (inMillis, outMillis, workedMin) = when (status) {
+                    AttendanceStatus.PRESENT, AttendanceStatus.LATE -> {
+                        val inMs = cursor.atTime(rules.officeStartTime).atZone(zone).toInstant().toEpochMilli()
+                        val outMs = cursor.atTime(rules.officeEndTime).atZone(zone).toInstant().toEpochMilli()
+                        val rawMins = ((outMs - inMs) / 60_000L).coerceAtLeast(0L)
+                        val netMins = if (rawMins > rules.breakDurationMinutes) rawMins - rules.breakDurationMinutes else rawMins
+                        Triple(inMs, outMs, netMins)
+                    }
+                    AttendanceStatus.HALF_DAY -> {
+                        val inMs = cursor.atTime(rules.officeStartTime).atZone(zone).toInstant().toEpochMilli()
+                        val halfMins = rules.halfDayMinutes.toLong().coerceAtLeast(240L)
+                        val outMs = inMs + halfMins * 60_000L
+                        Triple(inMs, outMs, halfMins)
+                    }
+                    else -> Triple(null, null, 0L)
+                }
+
+                val record = AttendanceRecord(
+                    id = existing?.id ?: 0L,
+                    date = cursor,
+                    checkInMillis = inMillis,
+                    checkOutMillis = outMillis,
+                    workedMinutes = workedMin,
+                    status = status,
+                    locationLabel = cleanSite ?: existing?.locationLabel,
+                    notes = cleanNotes ?: existing?.notes,
+                    isDemo = false,
+                    isEdited = true,
+                    editedAtMillis = nowMillis,
+                    editReason = "Bulk Fill",
+                    siteName = cleanSite ?: existing?.siteName,
+                    customDailyPay = existing?.customDailyPay
+                )
+                if (existing == null) {
+                    attendanceDao.insert(AttendanceEntity.fromDomain(record))
+                } else {
+                    attendanceDao.update(AttendanceEntity.fromDomain(record))
+                }
+                firebaseCloudManager.pushAttendanceRecord(record)
+                filledCount++
+            }
+            cursor = cursor.plusDays(1)
+        }
+        filledCount
+    }
+
+    suspend fun exportBackupJson(backupManager: BackupManager): Result<File> =
+        backupManager.exportToJsonFile(
+            profile = profileFlow.first(),
+            rules = rulesFlow.first(),
+            salaryRules = salaryRulesFlow.first(),
+            attendance = allAttendanceFlow.first(),
+            transactions = allTransactionsFlow.first(),
+            leaves = allLeavesFlow.first()
+        )
+
+    suspend fun restoreBackupSnapshot(snapshot: BackupSnapshot): Result<String> = runCatching {
+        var attRestored = 0
+        for (rec in snapshot.attendance) {
+            val local = attendanceDao.getByDate(rec.date.toString())
+            if (local == null || local.isDemo) {
+                attendanceDao.insert(AttendanceEntity.fromDomain(rec.copy(id = 0L, isDemo = false)))
+                attRestored++
+            } else {
+                val backupEdit = rec.editedAtMillis ?: 0L
+                val localEdit = local.editedAtMillis ?: 0L
+                if (backupEdit > localEdit) {
+                    attendanceDao.update(AttendanceEntity.fromDomain(rec.copy(id = local.id, isDemo = false)))
+                    attRestored++
+                }
+            }
+        }
+
+        val existingTxns = allTransactionsFlow.first()
+        var txnRestored = 0
+        for (txn in snapshot.transactions) {
+            val duplicate = existingTxns.any {
+                it.date == txn.date && it.type == txn.type && it.amount == txn.amount && it.note == txn.note
+            }
+            if (!duplicate) {
+                salaryTransactionDao.insert(SalaryTransactionEntity.fromDomain(txn.copy(id = 0L)))
+                txnRestored++
+            }
+        }
+
+        val existingLeaves = allLeavesFlow.first().filterNot { it.isDemo }
+        var leaveRestored = 0
+        for (leave in snapshot.leaves) {
+            val duplicate = existingLeaves.any {
+                it.startDate == leave.startDate && it.endDate == leave.endDate && it.type == leave.type
+            }
+            if (!duplicate) {
+                leaveDao.insert(LeaveEntity.fromDomain(leave.copy(id = 0L, isDemo = false)))
+                leaveRestored++
+            }
+        }
+
+        snapshot.profile?.takeIf { it.fullName.isNotBlank() }?.let { preferencesManager.saveProfile(it) }
+        snapshot.rules?.let { preferencesManager.saveAttendanceRules(it) }
+        snapshot.salaryRules?.let { preferencesManager.saveSalaryRules(it) }
+
+        if (firebaseCloudManager.isSignedIn()) {
+            runCatching { syncAllToCloud() }
+        }
+
+        "Restored $attRestored duty logs, $txnRestored advance/kharcha entries & $leaveRestored leaves."
     }
 }

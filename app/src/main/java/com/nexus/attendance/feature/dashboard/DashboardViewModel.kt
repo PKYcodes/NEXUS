@@ -34,7 +34,10 @@ data class DashboardUiState(
     val salaryBreakdown: SalaryBreakdown? = null,
     val monthlyReport: MonthlyReport? = null,
     val recentRecords: List<AttendanceRecord> = emptyList(),
-    val isDemoMode: Boolean = false
+    val isDemoMode: Boolean = false,
+    val currentStreakDays: Int = 0,
+    val projectedMonthEndSalary: Double = 0.0,
+    val remainingWorkingDays: Int = 0
 )
 
 class DashboardViewModel(
@@ -81,6 +84,41 @@ class DashboardViewModel(
             today = today
         )
 
+
+        // Compute active working-day streak (skipping configured weekly offs)
+        val recordByDate = allRecords.associateBy { it.date }
+        var streak = 0
+        var cursor = today
+        for (step in 0..90) {
+            val rec = recordByDate[cursor]
+            val isOff = cursor.dayOfWeek in rules.weeklyOffDays
+            val countedPresent = rec != null && (
+                rec.status == AttendanceStatus.PRESENT ||
+                    rec.status == AttendanceStatus.LATE ||
+                    rec.status == AttendanceStatus.CHECKED_IN
+                )
+            if (countedPresent) {
+                streak++
+            } else if (cursor == today && rec == null) {
+                // Today not punched yet — don't break yesterday's active streak
+            } else if (!isOff) {
+                break
+            }
+            cursor = cursor.minusDays(1)
+        }
+
+        // Compute remaining working days in current month (after today) for month-end projection
+        val endOfMonth = currentMonth.atEndOfMonth()
+        var remainingWorkDays = 0
+        var fut = today.plusDays(1)
+        while (!fut.isAfter(endOfMonth)) {
+            if (fut.dayOfWeek !in rules.weeklyOffDays) {
+                remainingWorkDays++
+            }
+            fut = fut.plusDays(1)
+        }
+        val projectedNet = (salary.netInHandSalary + remainingWorkDays * salary.perDayRate).coerceAtLeast(0.0)
+
         DashboardUiState(
             isLoading = false,
             profile = profile,
@@ -90,7 +128,10 @@ class DashboardViewModel(
             salaryBreakdown = salary,
             monthlyReport = report,
             recentRecords = allRecords.take(5),
-            isDemoMode = prefs.demoModeEnabled
+            isDemoMode = prefs.demoModeEnabled,
+            currentStreakDays = streak,
+            projectedMonthEndSalary = projectedNet,
+            remainingWorkingDays = remainingWorkDays
         )
     }.stateIn(
         scope = viewModelScope,

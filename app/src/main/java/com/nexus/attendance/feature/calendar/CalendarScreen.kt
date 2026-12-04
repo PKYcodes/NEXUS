@@ -25,6 +25,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.nexus.attendance.ui.components.GlassPrimaryButton
+import java.time.YearMonth
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +75,8 @@ fun CalendarScreen(
     val glass = NexusTheme.glass
     val weekdays = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
     var showEditDialog by remember { mutableStateOf(false) }
+    var showBulkFillDialog by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
 
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -72,11 +86,25 @@ fun CalendarScreen(
             .verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 112.dp)
     ) {
-        Text(
-            text = "Attendance Calendar",
-            style = MaterialTheme.typography.headlineMedium,
-            color = glass.textPrimary
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "Attendance Calendar",
+                style = MaterialTheme.typography.headlineMedium,
+                color = glass.textPrimary
+            )
+            GlassSecondaryButton(
+                text = "Bulk Fill",
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    showBulkFillDialog = true
+                },
+                icon = Icons.Rounded.AutoAwesome
+            )
+        }
 
         LiquidGlassCard(elevated = true, contentPadding = PaddingValues(16.dp)) {
             Row(
@@ -308,6 +336,259 @@ fun CalendarScreen(
             }
         )
     }
+
+    if (showBulkFillDialog) {
+        BulkFillAttendanceDialog(
+            displayedMonth = state.displayedMonth,
+            recentSites = state.cells.mapNotNull { it.record?.siteName?.takeIf(String::isNotBlank) }.distinct(),
+            recentNotes = state.cells.mapNotNull { it.record?.notes?.takeIf(String::isNotBlank) }.distinct(),
+            onDismiss = { showBulkFillDialog = false },
+            onApply = { start, end, status, site, note, skipOffs, skipExisting ->
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                viewModel.bulkFillRange(
+                    startDate = start,
+                    endDate = end,
+                    status = status,
+                    siteName = site,
+                    notes = note,
+                    skipWeeklyOffs = skipOffs,
+                    skipExisting = skipExisting
+                )
+                showBulkFillDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun BulkFillAttendanceDialog(
+    displayedMonth: YearMonth,
+    recentSites: List<String>,
+    recentNotes: List<String>,
+    onDismiss: () -> Unit,
+    onApply: (
+        startDate: LocalDate,
+        endDate: LocalDate,
+        status: AttendanceStatus,
+        siteName: String?,
+        notes: String?,
+        skipWeeklyOffs: Boolean,
+        skipExisting: Boolean
+    ) -> Unit
+) {
+    val glass = NexusTheme.glass
+    val today = LocalDate.now()
+    val defaultEnd = if (displayedMonth == YearMonth.from(today)) today else displayedMonth.atEndOfMonth().let { if (it.isAfter(today)) today else it }
+    val defaultStart = displayedMonth.atDay(1).let { if (it.isAfter(defaultEnd)) defaultEnd else it }
+
+    var startDate by remember { mutableStateOf(defaultStart) }
+    var endDate by remember { mutableStateOf(defaultEnd) }
+    var selectedStatus by remember { mutableStateOf(AttendanceStatus.PRESENT) }
+    var siteText by remember { mutableStateOf("") }
+    var noteText by remember { mutableStateOf("") }
+    var skipWeeklyOffs by remember { mutableStateOf(true) }
+    var skipExisting by remember { mutableStateOf(true) }
+
+    val statusChoices = listOf(
+        AttendanceStatus.PRESENT,
+        AttendanceStatus.HALF_DAY,
+        AttendanceStatus.ABSENT,
+        AttendanceStatus.LEAVE
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = glass.glassElevated,
+        title = {
+            Text(
+                text = "Bulk Fill Past Days",
+                style = MaterialTheme.typography.titleLarge,
+                color = glass.textPrimary
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = "Quick Presets",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = glass.textMuted
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    FilterChip(
+                        selected = startDate == today.minusDays(6) && endDate == today,
+                        onClick = {
+                            startDate = today.minusDays(6)
+                            endDate = today
+                        },
+                        label = { Text("Last 7 Days") }
+                    )
+                    FilterChip(
+                        selected = startDate == YearMonth.from(today).atDay(1) && endDate == today,
+                        onClick = {
+                            startDate = YearMonth.from(today).atDay(1)
+                            endDate = today
+                        },
+                        label = { Text("This Month") }
+                    )
+                    val prevMonth = YearMonth.from(today).minusMonths(1)
+                    FilterChip(
+                        selected = startDate == prevMonth.atDay(1) && endDate == prevMonth.atEndOfMonth(),
+                        onClick = {
+                            startDate = prevMonth.atDay(1)
+                            endDate = prevMonth.atEndOfMonth()
+                        },
+                        label = { Text("Last Month") }
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("From", style = MaterialTheme.typography.labelSmall, color = glass.textMuted)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { startDate = startDate.minusDays(1) }) { Text("-") }
+                            Text(
+                                text = DateTimeUtils.formatShortDate(startDate),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = glass.textPrimary
+                            )
+                            TextButton(onClick = {
+                                val next = startDate.plusDays(1)
+                                if (!next.isAfter(endDate)) startDate = next
+                            }) { Text("+") }
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("To", style = MaterialTheme.typography.labelSmall, color = glass.textMuted)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = {
+                                val prev = endDate.minusDays(1)
+                                if (!prev.isBefore(startDate)) endDate = prev
+                            }) { Text("-") }
+                            Text(
+                                text = DateTimeUtils.formatShortDate(endDate),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = glass.textPrimary
+                            )
+                            TextButton(onClick = {
+                                val next = endDate.plusDays(1)
+                                if (!next.isAfter(today)) endDate = next
+                            }) { Text("+") }
+                        }
+                    }
+                }
+
+                Text("Status", style = MaterialTheme.typography.labelMedium, color = glass.textMuted)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    statusChoices.forEach { st ->
+                        FilterChip(
+                            selected = selectedStatus == st,
+                            onClick = { selectedStatus = st },
+                            label = { Text(st.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = glass.accentCyan.copy(alpha = 0.24f),
+                                selectedLabelColor = glass.accentCyan
+                            )
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = siteText,
+                    onValueChange = { siteText = it },
+                    label = { Text("Site / Location (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (recentSites.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        recentSites.take(5).forEach { s ->
+                            FilterChip(
+                                selected = siteText == s,
+                                onClick = { siteText = s },
+                                label = { Text(s) }
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = noteText,
+                    onValueChange = { noteText = it },
+                    label = { Text("Duty Note (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (recentNotes.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        recentNotes.take(4).forEach { n ->
+                            FilterChip(
+                                selected = noteText == n,
+                                onClick = { noteText = n },
+                                label = { Text(n) }
+                            )
+                        }
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = skipWeeklyOffs, onCheckedChange = { skipWeeklyOffs = it })
+                    Text(
+                        text = "Skip Weekly Offs (Sundays)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = glass.textPrimary
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = skipExisting, onCheckedChange = { skipExisting = it })
+                    Text(
+                        text = "Skip Already Marked Days",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = glass.textPrimary
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            GlassPrimaryButton(
+                text = "Apply Bulk Fill",
+                onClick = {
+                    onApply(
+                        startDate,
+                        endDate,
+                        selectedStatus,
+                        siteText.ifBlank { null },
+                        noteText.ifBlank { null },
+                        skipWeeklyOffs,
+                        skipExisting
+                    )
+                }
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = glass.textSecondary)
+            }
+        }
+    )
 }
 
 @Composable

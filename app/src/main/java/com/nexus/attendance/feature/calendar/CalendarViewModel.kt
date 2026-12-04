@@ -162,6 +162,37 @@ class CalendarViewModel(
         }
     }
 
+
+    fun bulkFillRange(
+        startDate: LocalDate,
+        endDate: LocalDate,
+        status: AttendanceStatus,
+        siteName: String?,
+        notes: String?,
+        skipWeeklyOffs: Boolean,
+        skipExisting: Boolean
+    ) {
+        viewModelScope.launch {
+            repository.bulkFillAttendance(
+                startDate = startDate,
+                endDate = endDate,
+                status = status,
+                siteName = siteName,
+                notes = notes,
+                skipWeeklyOffs = skipWeeklyOffs,
+                skipExisting = skipExisting
+            ).onSuccess { count ->
+                feedbackFlow.value = if (count > 0) {
+                    "Bulk filled $count day(s) as ${status.label}."
+                } else {
+                    "No days updated — all dates in range were skipped."
+                } to null
+            }.onFailure { err ->
+                feedbackFlow.value = null to (err.message ?: "Bulk fill failed.")
+            }
+        }
+    }
+
     private fun buildStandardHolidays(year: Int): Map<LocalDate, String> = mapOf(
         LocalDate.of(year, 1, 1) to "New Year's Day",
         LocalDate.of(year, 1, 26) to "Republic Day",

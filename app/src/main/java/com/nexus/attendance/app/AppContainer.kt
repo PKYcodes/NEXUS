@@ -2,6 +2,7 @@ package com.nexus.attendance.app
 
 import android.content.Context
 import com.nexus.attendance.core.util.AppUpdateManager
+import com.nexus.attendance.core.util.BackupManager
 import com.nexus.attendance.core.util.BrevoEmailService
 import com.nexus.attendance.core.util.LocationHelper
 import com.nexus.attendance.core.util.NotificationHelper
@@ -22,6 +23,7 @@ class AppContainer(context: Context) {
     val reportExporter: ReportExporter by lazy { ReportExporter(appContext) }
     val appUpdateManager: AppUpdateManager by lazy { AppUpdateManager(appContext) }
     val brevoEmailService: BrevoEmailService by lazy { BrevoEmailService() }
+    val backupManager: BackupManager by lazy { BackupManager(appContext) }
 
     val repository: NexusRepositoryImpl by lazy {
         NexusRepositoryImpl(

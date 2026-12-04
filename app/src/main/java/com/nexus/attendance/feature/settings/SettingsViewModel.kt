@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.nexus.attendance.core.util.AppUpdateInfo
 import com.nexus.attendance.core.util.AppUpdateManager
+import com.nexus.attendance.core.util.BackupManager
 import com.nexus.attendance.core.util.LocationHelper
 import com.nexus.attendance.core.util.NotificationHelper
 import com.nexus.attendance.data.repository.NexusRepositoryImpl
@@ -46,7 +47,8 @@ class SettingsViewModel(
     private val repository: NexusRepositoryImpl,
     private val locationHelper: LocationHelper,
     private val notificationHelper: NotificationHelper,
-    private val appUpdateManager: AppUpdateManager
+    private val appUpdateManager: AppUpdateManager,
+    private val backupManager: BackupManager
 ) : ViewModel() {
 
     private val metaFlow = MutableStateFlow(SettingsMeta())
@@ -305,6 +307,59 @@ class SettingsViewModel(
         }
     }
 
+
+    fun exportOfflineBackup() {
+        viewModelScope.launch {
+            metaFlow.update { it.copy(statusMessage = "Creating offline JSON backup...", errorMessage = null) }
+            repository.exportBackupJson(backupManager)
+                .onSuccess { file ->
+                    backupManager.shareBackupFile(file)
+                    metaFlow.update {
+                        it.copy(
+                            statusMessage = "Backup ready (${file.name}). Save to Drive, Files, or WhatsApp.",
+                            errorMessage = null
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    metaFlow.update {
+                        it.copy(
+                            statusMessage = null,
+                            errorMessage = err.message ?: "Unable to export backup."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun restoreOfflineBackup(rawJson: String) {
+        viewModelScope.launch {
+            metaFlow.update { it.copy(statusMessage = "Restoring NEXUS backup...", errorMessage = null) }
+            backupManager.parseBackupJson(rawJson)
+                .fold(
+                    onSuccess = { snapshot ->
+                        repository.restoreBackupSnapshot(snapshot)
+                            .onSuccess { summary ->
+                                metaFlow.update { it.copy(statusMessage = summary, errorMessage = null) }
+                            }
+                            .onFailure { err ->
+                                metaFlow.update {
+                                    it.copy(statusMessage = null, errorMessage = err.message ?: "Restore failed.")
+                                }
+                            }
+                    },
+                    onFailure = { err ->
+                        metaFlow.update {
+                            it.copy(
+                                statusMessage = null,
+                                errorMessage = "Invalid NEXUS backup file: ${err.message ?: "parse error"}"
+                            )
+                        }
+                    }
+                )
+        }
+    }
+
     fun logout(onLoggedOut: () -> Unit) {
         viewModelScope.launch {
             repository.logout()
@@ -317,11 +372,12 @@ class SettingsViewModel(
             repository: NexusRepositoryImpl,
             locationHelper: LocationHelper,
             notificationHelper: NotificationHelper,
-            appUpdateManager: AppUpdateManager
+            appUpdateManager: AppUpdateManager,
+            backupManager: BackupManager
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                SettingsViewModel(repository, locationHelper, notificationHelper, appUpdateManager) as T
+                SettingsViewModel(repository, locationHelper, notificationHelper, appUpdateManager, backupManager) as T
         }
     }
 }
